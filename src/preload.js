@@ -68,6 +68,8 @@ const IPC_CHANNELS = Object.freeze({
     cleanupManagedRun: "managed-run:cleanup",
     setManagedRunTaskStatus: "managed-run:set-task-status",
     inspectManagedRunRepository: "managed-run:inspect-repository",
+    queryWorkGraph: "work-graph:query",
+    dispatchWorkGraph: "work-graph:dispatch",
   }),
   events: Object.freeze({
     sessionsChanged: "sessions:changed",
@@ -80,6 +82,7 @@ const IPC_CHANNELS = Object.freeze({
     shortcutCopyOrInterrupt: "app:shortcut:copy-or-interrupt",
     managedRunChanged: "managed-run:changed",
     managedRunWorkerOutput: "managed-run:worker-output",
+    workGraphChanged: "work-graph:changed",
   }),
 });
 // END AUTO-GENERATED IPC CHANNELS
@@ -284,6 +287,13 @@ const agentic = {
       on(IPC_CHANNELS.events.managedRunChanged, listener),
     onWorkerOutput: (listener) =>
       on(IPC_CHANNELS.events.managedRunWorkerOutput, listener),
+  },
+  workGraph: {
+    query: (request) =>
+      ipcRenderer.invoke(IPC_CHANNELS.invoke.queryWorkGraph, request),
+    dispatch: (command) =>
+      ipcRenderer.invoke(IPC_CHANNELS.invoke.dispatchWorkGraph, command),
+    onChanged: (listener) => on(IPC_CHANNELS.events.workGraphChanged, listener),
   },
   clipboard: {
     readText: async () => {

@@ -14,6 +14,7 @@
       href="./vendor/@xterm/xterm/css/xterm.css"
     />
     <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./workGraph.css" />
   </head>
   <body>
     <div class="app-shell">
@@ -50,6 +51,10 @@
           </label>
         </div>
 
+        <nav class="workspace-switcher" aria-label="Application workspace">
+          <button type="button" id="session-console-switch" class="workspace-switch active" aria-pressed="true">Session Console</button>
+          <button type="button" id="work-graph-switch" class="workspace-switch" aria-pressed="false">Work Graph</button>
+        </nav>
         <div id="new-session-popover" class="launch-popover hidden">
           <div class="panel-header compact">
             <h2>New Session</h2>
@@ -174,6 +179,18 @@
         <div id="managed-run-tabs-list" class="managed-run-tabs-list">
           <p class="status-meta">No managed runs.</p>
         </div>
+
+        <section id="work-graph-navigation" class="hidden">
+          <p class="sidebar-section-label">Initiatives</p>
+          <form id="initiative-form" class="initiative-form">
+            <label><span>Initiative</span><input id="initiative-title-input" placeholder="Improve activation" autocomplete="off" /></label>
+            <label><span>Desired outcome</span><textarea id="initiative-outcome-input" rows="3" placeholder="What measurable change are we trying to create?"></textarea></label>
+            <button type="submit">Create Initiative</button>
+          </form>
+          <div id="initiative-list" class="initiative-list">
+            <p class="status-meta">No initiatives yet.</p>
+          </div>
+        </section>
 
         <div class="sidebar-tools" aria-label="Application tools">
           <button type="button" id="copy-diagnostics" class="secondary">
@@ -497,6 +514,42 @@
               </div>
               <div id="managed-run-event-list" class="managed-run-event-list"></div>
             </details>
+          </div>
+        </section>
+
+        <section id="work-graph-view" class="work-graph-view hidden">
+          <header class="work-graph-view-header">
+            <div>
+              <p class="eyebrow">Outcome-focused Initiative</p>
+              <h2 id="work-graph-title">Work Graph</h2>
+              <p id="work-graph-meta" class="status-meta">Create or select an Initiative.</p>
+            </div>
+            <p class="work-graph-guidance">Steps follow unresolved risk. Implement and independent verification remain required for automatic changes.</p>
+          </header>
+
+          <section id="work-graph-session-panel" class="work-graph-session-panel hidden" aria-label="Work Graph node session">
+            <div class="panel-header compact work-graph-session-header">
+              <div><p class="eyebrow">Node session</p><h2 id="work-graph-session-title">Agent session</h2><p id="work-graph-session-meta" class="status-meta"></p></div>
+              <button type="button" id="work-graph-session-close" class="secondary">Back to graph</button>
+            </div>
+            <div id="work-graph-session-terminal" class="terminal work-graph-session-terminal"></div>
+          </section>
+
+          <div class="work-graph-workspace">
+            <aside class="work-graph-attention" aria-label="Initiative attention">
+              <div class="panel-header compact"><div><p class="eyebrow">Initiative</p><h2>Attention</h2></div></div>
+              <div id="work-graph-attention-list"><p class="status-meta">No attention items.</p></div>
+            </aside>
+
+            <section class="work-graph-canvas-panel" aria-labelledby="work-graph-canvas-title">
+              <div class="panel-header compact">
+                <div><p class="eyebrow">Product lifecycle</p><h2 id="work-graph-canvas-title">Explore → Deliver</h2></div>
+                <p class="status-meta">Select a node to inspect or start a session.</p>
+              </div>
+              <div id="work-graph-canvas" class="work-graph-canvas" aria-label="Initiative graph"></div>
+            </section>
+
+            <aside id="work-graph-inspector" class="work-graph-inspector" aria-label="Selected work node details"></aside>
           </div>
         </section>
       </main>

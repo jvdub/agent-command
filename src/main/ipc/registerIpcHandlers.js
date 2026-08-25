@@ -14,6 +14,9 @@ const {
 const {
   registerHandlers: registerManagedRunHandlers,
 } = require("./registerManagedRunIpcHandlers");
+const {
+  registerHandlers: registerWorkGraphHandlers,
+} = require("./registerWorkGraphIpcHandlers");
 
 function registerIpcHandlers({
   ipcMain,
@@ -27,6 +30,8 @@ function registerIpcHandlers({
   workspaceFileService,
   manualTerminalService,
   managedRunService,
+  workGraphService,
+  workGraphPersistenceService,
   diagnosticsService,
   app,
   isCommandAvailable,
@@ -44,6 +49,8 @@ function registerIpcHandlers({
     workspaceFileService,
     manualTerminalService,
     managedRunService,
+    workGraphService,
+    workGraphPersistenceService,
     diagnosticsService,
     app,
     isCommandAvailable,
@@ -56,6 +63,7 @@ function registerIpcHandlers({
     registerWorkspaceHandlers,
     registerManualTerminalHandlers,
     registerManagedRunHandlers,
+    registerWorkGraphHandlers,
   ]);
 
   return registry;

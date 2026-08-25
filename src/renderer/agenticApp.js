@@ -144,6 +144,8 @@ export const agenticApp = Object.freeze({
   cleanupManagedRun: (runId, options = {}) => call("managedRuns", "cleanup", runId, options),
   setManagedRunTaskStatus: (runId, taskId, status) =>
     call("managedRuns", "setTaskStatus", runId, taskId, status),
+  queryWorkGraph: (request) => call("workGraph", "query", request),
+  dispatchWorkGraph: (command) => call("workGraph", "dispatch", command),
   openExternalUrl: (url) => call("app", "openExternalUrl", url),
   readClipboardText: async () => {
     try {
@@ -180,6 +182,8 @@ export const agenticApp = Object.freeze({
     subscribe("managedRuns", "onChanged", listener),
   onManagedRunWorkerOutput: (listener) =>
     subscribe("managedRuns", "onWorkerOutput", listener),
+  onWorkGraphChanged: (listener) =>
+    subscribe("workGraph", "onChanged", listener),
   onQuickOpenShortcut: (listener) =>
     subscribe("shortcuts", "onQuickOpen", listener),
   onCopyOrInterruptShortcut: (listener) =>

@@ -65,6 +65,8 @@ const IPC_CHANNELS = Object.freeze({
     cleanupManagedRun: "managed-run:cleanup",
     setManagedRunTaskStatus: "managed-run:set-task-status",
     inspectManagedRunRepository: "managed-run:inspect-repository",
+    queryWorkGraph: "work-graph:query",
+    dispatchWorkGraph: "work-graph:dispatch",
   }),
   events: Object.freeze({
     sessionsChanged: "sessions:changed",
@@ -77,6 +79,7 @@ const IPC_CHANNELS = Object.freeze({
     shortcutCopyOrInterrupt: "app:shortcut:copy-or-interrupt",
     managedRunChanged: "managed-run:changed",
     managedRunWorkerOutput: "managed-run:worker-output",
+    workGraphChanged: "work-graph:changed",
   }),
 });
 

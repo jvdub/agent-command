@@ -30,6 +30,9 @@ const { createManagedRunTicketExecutionService } = require("./managedRunTicketEx
 const { createManagedRunIntegrationService } = require("./managedRunIntegrationService");
 const { createManagedRunRetentionService } = require("./managedRunRetentionService");
 const { createManagedRunService } = require("./managedRunService");
+const { createManagedRunWorkGraphAdapter } = require("./managedRunWorkGraphAdapter");
+const { createWorkGraphPersistenceService } = require("./workGraphPersistenceService");
+const { createWorkGraphService } = require("./workGraphService");
 const { createShapeDomainDocumentService } = require("./shapeDomainDocumentService");
 const { createTokenLedgerService } = require("./tokenLedgerService");
 const { IPC_CHANNELS } = require("../../shared/ipcContract");
@@ -42,6 +45,7 @@ const { IPC_CHANNELS } = require("../../shared/ipcContract");
 function registerAllServices(registry) {
   const sessions = new Map();
   const managedRuns = new Map();
+  const initiatives = new Map();
   let windowManager = null;
 
   function ensureWindowManager({ BrowserWindow, path }) {
@@ -176,6 +180,41 @@ function registerAllServices(registry) {
         runs: managedRuns,
       }),
     [],
+  );
+
+  registry.register(
+    "workGraphPersistenceService",
+    "Work Graph Persistence Service",
+    ({ app }) => createWorkGraphPersistenceService({ app, initiatives }),
+    [],
+  );
+
+  registry.register(
+    "workGraphService",
+    "Work Graph Service",
+    ({ ptyRuntime, sessionService, workerProviderRegistry }) => createWorkGraphService({
+      initiatives,
+      sessionService,
+      workerProviderRegistry,
+      defaultDirectory: ptyRuntime.resolveInitialDirectory(),
+      onChanged: (event) => ptyRuntime.windowManager.sendToRenderer(
+        IPC_CHANNELS.events.workGraphChanged,
+        event,
+      ),
+    }),
+    ["ptyRuntime", "sessionService", "workerProviderRegistry"],
+  );
+
+  registry.register(
+    "managedRunWorkGraphAdapter",
+    "Managed Run Work Graph Adapter",
+    ({ workGraphService }) => {
+      const adapter = createManagedRunWorkGraphAdapter({
+        initiatives: workGraphService.initiatives,
+      });
+      return { ...adapter, importAll: () => adapter.importRuns(managedRuns) };
+    },
+    ["workGraphService"],
   );
 
   registry.register(

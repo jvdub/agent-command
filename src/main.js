@@ -85,6 +85,9 @@ const {
   manualTerminalService,
   managedRunPersistenceService,
   managedRunService,
+  workGraphPersistenceService,
+  workGraphService,
+  managedRunWorkGraphAdapter,
 } = serviceRegistry.resolveAll([
   "ptyRuntime",
   "processInspectionService",
@@ -95,6 +98,9 @@ const {
   "manualTerminalService",
   "managedRunPersistenceService",
   "managedRunService",
+  "workGraphPersistenceService",
+  "workGraphService",
+  "managedRunWorkGraphAdapter",
 ]);
 
 const ipcRegistry = registerIpcHandlers({
@@ -113,6 +119,8 @@ const ipcRegistry = registerIpcHandlers({
   workspaceFileService,
   manualTerminalService,
   managedRunService,
+  workGraphService,
+  workGraphPersistenceService,
 });
 serviceRegistry.setupIpcHandlers(ipcRegistry);
 
@@ -168,6 +176,7 @@ function shutdownSessionsAndPersist() {
   sessionService.stopAllSessions();
   sessionPersistenceService.saveSessionsToDisk();
   managedRunPersistenceService.save();
+  workGraphPersistenceService.save();
 }
 
 app.whenReady().then(() => {
@@ -179,7 +188,10 @@ app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
 
   sessionPersistenceService.loadSessionsFromDisk();
+  workGraphPersistenceService.load();
   managedRunPersistenceService.load();
+  managedRunWorkGraphAdapter.importAll();
+  workGraphPersistenceService.save();
   diagnosticsService.log("info", "app-ready", {
     version: app.getVersion(),
     platform: process.platform,

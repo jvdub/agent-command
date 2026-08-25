@@ -34,6 +34,7 @@ import { createToastNotifier } from "./toastNotifications.js";
 import { createTerminalClipboardController } from "./terminalClipboard.js";
 import { createManagedRunsView } from "./managedRunsView.js";
 import { managedSessionIdsForRun } from "./managedSessionNavigation.js";
+import { createWorkGraphView } from "./workGraphView.js";
 import { createGitPlaybookController } from "./features/gitPlaybooks/gitPlaybookController.js";
 
 const emptyView = document.querySelector("#empty-view");
@@ -80,6 +81,14 @@ const agentSearchEnabled = Boolean(
   agentSearchCloseButton,
 );
 const terminalContainer = document.querySelector("#terminal");
+const sessionConsoleSwitch = document.querySelector("#session-console-switch");
+const workGraphSwitch = document.querySelector("#work-graph-switch");
+const workGraphNavigation = document.querySelector("#work-graph-navigation");
+const workGraphSessionPanel = document.querySelector("#work-graph-session-panel");
+const workGraphSessionTerminal = document.querySelector("#work-graph-session-terminal");
+const workGraphSessionTitle = document.querySelector("#work-graph-session-title");
+const workGraphSessionMeta = document.querySelector("#work-graph-session-meta");
+const workGraphSessionClose = document.querySelector("#work-graph-session-close");
 const managedRunSessionPanel = document.querySelector("#managed-run-session-panel");
 const managedRunSessionTerminal = document.querySelector("#managed-run-session-terminal");
 const managedRunSessionTitle = document.querySelector("#managed-run-session-title");
@@ -329,6 +338,7 @@ const lastSessionTerminalSize = new Map();
 const lastManualTerminalSize = new Map();
 const restartingSessionIds = new Set();
 const managedSessionOwners = new Map();
+const workGraphSessionOwners = new Map();
 const capabilities = {
   processInspectionSupported: true,
 };
@@ -349,6 +359,7 @@ let commandCheckSequence = 0;
 let lastCheckedCommand = null;
 let sessionLifecycleHandlers = null;
 let managedRunsViewController = null;
+let workGraphViewController = null;
 let lastCopyOrInterruptShortcutAt = 0;
 let renamingSessionId = null;
 let activeTerminalTheme = getTerminalTheme("dark");
@@ -2998,6 +3009,10 @@ function getManualTerminalInstance(sessionId, terminalId) {
 
 function refreshVisibleUi() {
   renderSessionTabs();
+  if (workGraphViewController?.isActive()) {
+    return;
+  }
+
   if (managedRunsViewController?.isActive()) {
     if (activeSessionId && managedRunIdForSession(activeSessionId)) {
       const session = sessions.get(activeSessionId);
@@ -3215,7 +3230,40 @@ async function saveSessionRename(input) {
   }
 }
 
+function setWorkspaceChrome(workspace) {
+  const graphActive = workspace === "work-graph";
+  sessionConsoleSwitch.classList.toggle("active", !graphActive);
+  sessionConsoleSwitch.setAttribute("aria-pressed", String(!graphActive));
+  workGraphSwitch.classList.toggle("active", graphActive);
+  workGraphSwitch.setAttribute("aria-pressed", String(graphActive));
+  workGraphNavigation.classList.toggle("hidden", !graphActive);
+  const consoleItems = [
+    newSessionButton,
+    document.querySelector("#new-managed-run-button"),
+    sessionTabsList,
+    sessionTabsList.previousElementSibling,
+    document.querySelector("#managed-run-tabs-list"),
+    document.querySelector("#managed-run-tabs-list")?.previousElementSibling,
+  ];
+  for (const item of consoleItems) item?.classList.toggle("hidden", graphActive);
+  if (graphActive) {
+    newSessionPopover.classList.add("hidden");
+    document.querySelector("#new-managed-run-popover")?.classList.add("hidden");
+  }
+}
+
+function activateWorkGraphShell() {
+  setWorkspaceChrome("work-graph");
+  managedRunsViewController?.hide();
+  emptyView.classList.add("hidden");
+  terminalView.classList.add("hidden");
+  processDetailsPanel.classList.add("hidden");
+}
+
 function showEmptyView(shouldRefresh = true) {
+  setWorkspaceChrome("session-console");
+  workGraphViewController?.hide();
+  workGraphSessionPanel.classList.add("hidden");
   managedRunsViewController?.hide();
   emptyView.classList.remove("hidden");
   terminalView.classList.add("hidden");
@@ -3305,6 +3353,9 @@ async function openTerminalView(
   }
 
   gitPlaybookController.prepareForSessionChange(sessionId);
+  setWorkspaceChrome("session-console");
+  workGraphViewController?.hide();
+  workGraphSessionPanel.classList.add("hidden");
   managedRunsViewController?.hide();
   managedRunSessionPanel.classList.add("hidden");
   managedRunSessionTerminal.querySelectorAll(".terminal-instance").forEach((mount) => terminalContainer.append(mount));
@@ -3379,6 +3430,48 @@ function closeManagedSessionView() {
   managedRunsViewController?.refreshSelectedReview();
 }
 
+async function openWorkGraphSession(sessionOrId, owner) {
+  const sessionId = typeof sessionOrId === "string" ? sessionOrId : sessionOrId?.id;
+  if (!sessionId) return;
+  if (owner) workGraphSessionOwners.set(sessionId, owner);
+  if (!sessions.has(sessionId)) {
+    const latestSessions = await agenticApp.listSessions();
+    updateSessions(latestSessions.sessions || []);
+  }
+  const session = sessions.get(sessionId) || sessionOrId;
+  if (!session?.id) return;
+  sessions.set(session.id, session);
+  ensureSessionBuffer(session.id);
+  ensureSessionInsight(session.id);
+  activateWorkGraphShell();
+  await workGraphViewController?.show(owner?.initiativeId);
+  activeSessionId = session.id;
+  workGraphSessionPanel.classList.remove("hidden");
+  workGraphSessionTitle.textContent = getSessionDisplayName(session);
+  workGraphSessionMeta.textContent = `${session.cwd} · ${getSessionStatusLabel(session)}`;
+  const instance = createSessionTerminal(session.id);
+  workGraphSessionTerminal.append(instance.mount);
+  for (const [id, candidate] of sessionTerminals.entries()) candidate.mount.classList.toggle("hidden", id !== session.id);
+  instance.mount.classList.remove("hidden");
+  instance.fitAddon.fit();
+  instance.terminal.focus();
+  setTerminalActionsEnabled(session);
+  renderSessionTabs();
+  await resizeSession({ force: true });
+}
+
+function closeWorkGraphSessionView() {
+  const owner = activeSessionId ? workGraphSessionOwners.get(activeSessionId) : null;
+  workGraphSessionPanel.classList.add("hidden");
+  workGraphSessionTerminal.querySelectorAll(".terminal-instance").forEach((mount) => {
+    mount.classList.add("hidden");
+    terminalContainer.append(mount);
+  });
+  activeSessionId = null;
+  setTerminalActionsEnabled(null);
+  renderSessionTabs();
+  if (owner?.initiativeId) void workGraphViewController?.showInitiative(owner.initiativeId);
+}
 function updateSessions(payload) {
   const incomingIds = new Set(payload.map((session) => session.id));
 
@@ -3400,6 +3493,7 @@ function updateSessions(payload) {
       activeManualTerminalBySession.delete(existingId);
       restartingSessionIds.delete(existingId);
       managedSessionOwners.delete(existingId);
+      workGraphSessionOwners.delete(existingId);
       const pendingTimer = pendingSessionFileResolveTimers.get(existingId);
       if (pendingTimer) {
         window.clearTimeout(pendingTimer);
@@ -3810,7 +3904,9 @@ function selectSessionFromSidebar(event) {
   const tab = target.closest(".session-tab");
   if (tab?.dataset.sessionId) {
     event.preventDefault();
-    openTerminalView(tab.dataset.sessionId);
+    const owner = workGraphSessionOwners.get(tab.dataset.sessionId);
+    if (owner) openWorkGraphSession(tab.dataset.sessionId, owner);
+    else openTerminalView(tab.dataset.sessionId);
   }
 }
 
@@ -4194,6 +4290,8 @@ managedRunsViewController = createManagedRunsView({
   getActiveSessionId: () => activeSessionId,
   activateView: () => {
     emptyView.classList.add("hidden");
+    setWorkspaceChrome("work-graph");
+    workGraphViewController?.hide();
     terminalView.classList.add("hidden");
     processDetailsPanel.classList.add("hidden");
     managedRunSessionPanel.classList.add("hidden");
@@ -4220,6 +4318,20 @@ managedRunsViewController = createManagedRunsView({
   setStatus,
 });
 managedRunSessionClose.addEventListener("click", closeManagedSessionView);
+workGraphViewController = createWorkGraphView({
+  agenticApp,
+  activateView: activateWorkGraphShell,
+  onOpenSession: openWorkGraphSession,
+  onOpenLinkedSession: openWorkGraphSession,
+  onOpenLegacyRun: (runId) => {
+    workGraphViewController.hide();
+    managedRunsViewController.show(runId);
+  },
+  setStatus,
+});
+sessionConsoleSwitch.addEventListener("click", () => showEmptyView());
+workGraphSwitch.addEventListener("click", () => void workGraphViewController.show());
+workGraphSessionClose.addEventListener("click", closeWorkGraphSessionView);
 const themeManager = createThemeManager({
   selectElement: themeSelect,
   onThemeApplied: ({ terminalTheme, monacoTheme }) => {
