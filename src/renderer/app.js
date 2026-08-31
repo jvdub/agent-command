@@ -3239,11 +3239,8 @@ function setWorkspaceChrome(workspace) {
   workGraphNavigation.classList.toggle("hidden", !graphActive);
   const consoleItems = [
     newSessionButton,
-    document.querySelector("#new-managed-run-button"),
     sessionTabsList,
     sessionTabsList.previousElementSibling,
-    document.querySelector("#managed-run-tabs-list"),
-    document.querySelector("#managed-run-tabs-list")?.previousElementSibling,
   ];
   for (const item of consoleItems) item?.classList.toggle("hidden", graphActive);
   if (graphActive) {

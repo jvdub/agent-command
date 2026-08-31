@@ -31,9 +31,11 @@
           <button
             type="button"
             id="new-managed-run-button"
-            class="new-session-trigger managed-run-trigger"
+            class="new-session-trigger managed-run-trigger hidden"
             aria-label="Create managed run"
+            aria-hidden="true"
             title="Create managed run"
+            tabindex="-1"
           >
             M
           </button>
@@ -175,10 +177,12 @@
         <p class="sidebar-section-label">Interactive Sessions</p>
         <div id="session-tabs-list" class="session-tabs-list"></div>
 
-        <p class="sidebar-section-label">Managed Runs</p>
-        <div id="managed-run-tabs-list" class="managed-run-tabs-list">
-          <p class="status-meta">No managed runs.</p>
-        </div>
+        <section id="legacy-managed-run-navigation" class="hidden" aria-hidden="true">
+          <p class="sidebar-section-label">Managed Runs</p>
+          <div id="managed-run-tabs-list" class="managed-run-tabs-list">
+            <p class="status-meta">No managed runs.</p>
+          </div>
+        </section>
 
         <section id="work-graph-navigation" class="hidden">
           <p class="sidebar-section-label">Initiatives</p>
