@@ -160,6 +160,12 @@
 .work-graph-action-inputs select,
 .work-graph-action-inputs textarea { width: 100%; min-width: 0; }
 .work-graph-risk-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.work-graph-framing { display: grid; gap: 8px; margin: 0; }
+.work-graph-framing div { display: grid; gap: 2px; }
+.work-graph-framing dt { color: var(--muted); font-size: 0.68rem; font-weight: 700; text-transform: uppercase; }
+.work-graph-framing dd { margin: 0; }
+.work-graph-proposal { padding: 10px; border: 1px solid var(--info); border-radius: 10px; background: color-mix(in srgb, var(--info) 8%, var(--surface)); }
+.work-graph-proposal h4 { margin: 0 0 8px; }
 .work-graph-capabilities { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .work-graph-capabilities legend { grid-column: 1 / -1; font-weight: 800; }
 .work-graph-capabilities button { grid-column: 1 / -1; }

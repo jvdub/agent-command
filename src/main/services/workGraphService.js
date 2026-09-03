@@ -31,6 +31,43 @@ function assertText(value, label) {
   return text;
 }
 
+function extractOpportunityProposal(output) {
+  const marker = "WORK_GRAPH_PROPOSAL:";
+  const text = String(output || "");
+  let searchFrom = 0;
+  let proposal = null;
+  let sawMarker = false;
+  while (searchFrom < text.length) {
+    const markerIndex = text.indexOf(marker, searchFrom);
+    if (markerIndex < 0) break;
+    sawMarker = true;
+    const candidateText = text.slice(markerIndex + marker.length);
+    const jsonStart = candidateText.indexOf("{");
+    let jsonEnd = -1;
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let index = jsonStart; index >= 0 && index < candidateText.length; index += 1) {
+      const character = candidateText[index];
+      if (escaped) escaped = false;
+      else if (character === "\\" && inString) escaped = true;
+      else if (character === '"') inString = !inString;
+      else if (!inString && character === "{") depth += 1;
+      else if (!inString && character === "}" && --depth === 0) { jsonEnd = index + 1; break; }
+    }
+    if (jsonStart >= 0 && jsonEnd >= 0) {
+      try {
+        const parsed = JSON.parse(candidateText.slice(jsonStart, jsonEnd));
+        if (String(parsed.desiredOutcome || "").trim() && String(parsed.targetCustomer || "").trim()) proposal = parsed;
+      } catch {
+        // Continue looking for a later valid proposal in the terminal transcript.
+      }
+    }
+    searchFrom = markerIndex + marker.length;
+  }
+  return { proposal, sawMarker };
+}
+
 function createWorkGraphService({
   initiatives = new Map(),
   workflowModules = createDefaultWorkflowModules(),
@@ -328,6 +365,7 @@ function createWorkGraphService({
     }
     const node = initiative.nodes.find((candidate) => candidate.id === command.nodeId);
     if (!node) throw new Error("Work Graph node not found.");
+    const isOpportunityAssessment = command.actionId === "explore.assess-opportunity";
     const purpose = String(command.input?.purpose || `Work on ${node.title}`).trim();
     const role = node.capability === "execute" ? "implementer" : node.capability === "verify" ? "verifier" : "planner";
     const launch = workerProviderRegistry.buildInteractiveLaunch({
@@ -344,6 +382,12 @@ function createWorkGraphService({
       `Selected node: ${node.title} (${node.kind})`,
       `Purpose: ${purpose}`,
       "Use the relevant repository and graph context, make uncertainty explicit, and finish with a concise proposed contribution for human review.",
+      ...(isOpportunityAssessment ? [
+        "Assess this product opportunity collaboratively. Help clarify the objective, desired outcome, target customer, and problem without assuming the initial framing is correct.",
+        "Keep evidence, assumptions, unknowns, and risks distinct. Seek confirming and disconfirming evidence, and identify the smallest useful discovery moves. Do not move into solution specification or a Product Bet unless the evidence supports it.",
+        "Finish with exactly one single-line proposal prefixed WORK_GRAPH_PROPOSAL:. Follow the prefix with a JSON object containing desiredOutcome, targetCustomer, evidence, assumptions, unknowns, and experiments. Evidence, assumptions, and experiments contain title and summary. Do not copy placeholder values.",
+        "The proposal is reviewable and will not change the graph until the user accepts it.",
+      ] : []),
     ].join("\n\n");
     const session = sessionService.startSession({
       label: `${node.title}: ${initiative.title}`.slice(0, 120),
@@ -353,7 +397,7 @@ function createWorkGraphService({
       rows: 36,
     }, cwd);
     node.state = "active";
-    const link = { nodeId: node.id, sessionId: session.id, role, promptRevision: initiative.revision, contributionState: "active", linkedAt: now() };
+    const link = { nodeId: node.id, sessionId: session.id, role, actionId: command.actionId, promptRevision: initiative.revision, contributionState: "active", linkedAt: now() };
     initiative.sessionLinks.push(link);
     try {
       sessionService.writeToSession(session.id, `${prompt}\r`);
@@ -371,6 +415,24 @@ function createWorkGraphService({
     if (!link) return { initiative: clone(initiative), projection: project(initiative), event: null };
     const node = initiative.nodes.find((candidate) => candidate.id === link.nodeId);
     if (!node) throw new Error("Linked Work Graph node not found.");
+    if (!command.stoppedByUser && Number(command.exitCode) === 0 && link.actionId === "explore.assess-opportunity") {
+      const extracted = extractOpportunityProposal(command.output);
+      if (!extracted.sawMarker) {
+        link.contributionState = "failed";
+        node.state = "blocked";
+        return saveMutation(initiative, "Opportunity assessment ended without a contribution proposal.", node.id, { sessionId: link.sessionId });
+      }
+      const changes = extracted.proposal;
+      if (!changes) { link.contributionState = "failed"; node.state = "blocked"; return saveMutation(initiative, "Opportunity assessment returned an invalid contribution proposal.", node.id, { sessionId: link.sessionId }); }
+      const proposal = {
+        id: idFactory(), nodeId: node.id, sessionId: link.sessionId, kind: "opportunity-assessment",
+        title: "Opportunity assessment", status: "pending", changes: clone(changes), createdAt: now(),
+      };
+      initiative.proposals.push(proposal);
+      link.contributionState = "review_required";
+      node.state = "review_required";
+      return saveMutation(initiative, "Opportunity assessment proposal is ready for review.", node.id, { sessionId: link.sessionId, proposalId: proposal.id });
+    }
     if (command.stoppedByUser) {
       link.contributionState = "cancelled";
       node.state = "ready";
@@ -404,12 +466,48 @@ function createWorkGraphService({
     return saveMutation(initiative, "Agent contribution accepted.", node.id, { sessionId: link.sessionId });
   }
 
+  function acceptOpportunityProposal(initiative, command) {
+    const node = initiative.nodes.find((candidate) => candidate.id === command.nodeId && candidate.kind === "outcome");
+    if (!node) throw new Error("Desired Outcome node not found.");
+    const proposal = [...initiative.proposals].reverse().find((candidate) => candidate.nodeId === node.id && candidate.kind === "opportunity-assessment" && candidate.status === "pending");
+    if (!proposal) throw new Error("No opportunity assessment proposal is ready for acceptance.");
+    const changes = proposal.changes || {};
+    const desiredOutcome = assertText(changes.desiredOutcome, "Proposed desired outcome");
+    initiative.desiredOutcome = desiredOutcome;
+    node.summary = desiredOutcome;
+    node.data.desiredOutcome = desiredOutcome;
+    node.data.targetCustomer = assertText(changes.targetCustomer, "Proposed target customer");
+    node.data.unknowns = (changes.unknowns || []).map((item) => String(item).trim()).filter(Boolean);
+    for (const [kind, items] of [["evidence", changes.evidence], ["assumption", changes.assumptions], ["experiment", changes.experiments]]) {
+      for (const item of items || []) {
+        const createdAt = now();
+        const child = {
+          id: idFactory(), moduleId: node.moduleId, kind, capability: kind === "evidence" ? "author" : "discuss",
+          title: assertText(item.title, `Proposed ${kind} title`), summary: String(item.summary || "").trim(),
+          state: "active", revision: 1, data: {}, createdAt, updatedAt: createdAt,
+        };
+        initiative.nodes.push(child);
+        initiative.edges.push({ id: idFactory(), from: node.id, to: child.id, relation: kind === "evidence" ? "supports" : kind === "experiment" ? "tests" : "informs" });
+      }
+    }
+    proposal.status = "accepted";
+    proposal.acceptedAt = now();
+    const link = initiative.sessionLinks.find((candidate) => candidate.sessionId === proposal.sessionId);
+    if (link) link.contributionState = "accepted";
+    node.state = "active";
+    node.revision += 1;
+    node.updatedAt = now();
+    return saveMutation(initiative, "Opportunity assessment proposal accepted into the Work Graph.", node.id, { proposalId: proposal.id });
+  }
+
   function dispatch(command = {}) {
     if (command.type === "createInitiative") return createInitiative(command.input);
     const initiative = requireInitiative(command.initiativeId);
     requireRevision(initiative, command.expectedRevision);
     if (command.type === "recordSessionExit") return recordSessionExit(initiative, command);
     if (command.type === "applyAction" && command.actionId === "session.accept") return acceptSessionContribution(initiative, command);
+    if (command.type === "applyAction" && command.actionId === "explore.accept-proposal") return acceptOpportunityProposal(initiative, command);
+    if (command.type === "applyAction" && command.actionId === "explore.assess-opportunity") return startNodeSession(initiative, command);
     if (command.type === "applyAction" && command.actionId === "session.start") return startNodeSession(initiative, command);
     if (command.type === "applyAction" && /^explore\.add-/u.test(command.actionId || "")) return addNode(initiative, command);
     if (command.type === "applyAction" && command.actionId === "explore.record-risk") {

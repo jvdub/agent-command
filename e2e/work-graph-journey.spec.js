@@ -11,6 +11,7 @@ while IFS= read -r line; do
   case "$line" in Purpose:*) break ;; esac
 done
 case "$input" in
+  *"Selected node: Desired outcome"*) echo 'WORK_GRAPH_PROPOSAL:{"desiredOutcome":"More new teams complete repository setup without support","targetCustomer":"New engineering teams connecting their first repository","evidence":[{"title":"Setup support conversations","summary":"Three teams asked for help while connecting a repository."}],"assumptions":[{"title":"Permission uncertainty causes abandonment","summary":"Teams stop because required permissions are unclear."}],"unknowns":["How frequently repository permissions block setup"],"experiments":[{"title":"Review five abandoned setup sessions","summary":"Compare permission errors with successful setup sessions."}]}' ;;
   *Implement*) echo "IMPLEMENT_AGENT_COMPLETE" ;;
   *Verify*) echo "VERIFICATION_AGENT_PASS" ;;
 esac
@@ -24,10 +25,11 @@ esac
   try {
     await window.locator("#work-graph-switch").click();
     expect(pageErrors.map((error) => error.message)).toEqual([]);
+    await expect(window.getByLabel("Opportunity, problem, or outcome")).toBeVisible();
     await window.locator("#initiative-title-input").fill("Reduce setup abandonment");
     await window
       .locator("#initiative-outcome-input")
-      .fill("More new teams complete setup without support");
+      .fill("Teams abandon setup and we do not know why");
     await window.getByRole("button", { name: "Create Initiative" }).click();
 
     await expect(window.locator("#work-graph-title")).toHaveText(
@@ -40,7 +42,44 @@ esac
       "Managed Delivery",
     );
     await expect(window.locator("#work-graph-inspector")).toContainText(
-      "More new teams complete setup without support",
+      "Teams abandon setup and we do not know why",
+    );
+
+    await window.getByRole("button", { name: "Assess opportunity" }).click();
+    await expect(window.locator("#work-graph-session-panel")).toBeVisible();
+    await expect(window.locator("#work-graph-session-terminal")).toContainText(
+      "More new teams complete repository setup without support",
+    );
+    await window.getByRole("button", { name: "Back to graph" }).click();
+
+    await expect(window.locator("#work-graph-inspector")).toContainText(
+      "Contribution proposal",
+    );
+    await expect(window.locator("#work-graph-inspector")).toContainText(
+      "More new teams complete repository setup without support",
+    );
+    await expect(window.locator("#work-graph-inspector")).toContainText(
+      "New engineering teams connecting their first repository",
+    );
+    await expect(window.locator("#work-graph-inspector")).toContainText(
+      "Setup support conversations",
+    );
+    await window.getByRole("button", { name: "Accept proposal" }).click();
+
+    await expect(window.locator("#work-graph-inspector")).toContainText(
+      "More new teams complete repository setup without support",
+    );
+    await expect(window.locator("#work-graph-inspector")).toContainText(
+      "New engineering teams connecting their first repository",
+    );
+    await expect(window.locator("#work-graph-canvas")).toContainText(
+      "Setup support conversations",
+    );
+    await expect(window.locator("#work-graph-canvas")).toContainText(
+      "Permission uncertainty causes abandonment",
+    );
+    await expect(window.locator("#work-graph-canvas")).toContainText(
+      "Review five abandoned setup sessions",
     );
 
     await window.locator("[data-work-action-title]").fill("Setup abandonment evidence");

@@ -3557,6 +3557,9 @@ function bindGlobalEvents() {
     handleSessionExit: async ({ sessionId, exitCode, signal, stoppedByUser }) => {
       const owner = workGraphSessionOwners.get(sessionId);
       if (!owner?.initiativeId) return;
+      await new Promise((resolve) => window.setTimeout(resolve, 50));
+      const latestSessions = await agenticApp.listSessions();
+      const completedSession = (latestSessions.sessions || []).find((session) => session.id === sessionId);
       await agenticApp.dispatchWorkGraph({
         type: "recordSessionExit",
         initiativeId: owner.initiativeId,
@@ -3564,6 +3567,7 @@ function bindGlobalEvents() {
         exitCode,
         signal,
         stoppedByUser,
+        output: [completedSession?.outputBuffer, sessionBuffers.get(sessionId)].filter(Boolean).join("\n"),
       });
     },
   });

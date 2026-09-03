@@ -53,6 +53,16 @@ function renderWorkGraphInspector(inspector, initiative) {
     ? inspector.sessions.map((link) => `<button type="button" class="secondary work-graph-linked-session" data-session-id="${escapeHtml(link.sessionId)}">Open ${escapeHtml(link.role)} session</button>`).join("")
     : '<p class="status-meta">No linked sessions.</p>';
   const history = inspector.history?.slice(-8).reverse().map((event) => `<li><span>${escapeHtml(event.message)}</span><time>${escapeHtml(event.at)}</time></li>`).join("") || "";
+  const proposals = (inspector.proposals || []).filter((proposal) => proposal.status === "pending").map((proposal) => {
+    const changes = proposal.changes || {};
+    const learning = [
+      ...(changes.evidence || []).map((item) => `<li><strong>Evidence:</strong> ${escapeHtml(item.title)}</li>`),
+      ...(changes.assumptions || []).map((item) => `<li><strong>Assumption:</strong> ${escapeHtml(item.title)}</li>`),
+      ...(changes.unknowns || []).map((item) => `<li><strong>Unknown:</strong> ${escapeHtml(item)}</li>`),
+      ...(changes.experiments || []).map((item) => `<li><strong>Experiment:</strong> ${escapeHtml(item.title)}</li>`),
+    ].join("");
+    return `<article class="work-graph-proposal"><h4>${escapeHtml(proposal.title)}</h4><p><strong>Desired outcome:</strong> ${escapeHtml(changes.desiredOutcome)}</p><p><strong>Target customer:</strong> ${escapeHtml(changes.targetCustomer)}</p><ul>${learning}</ul></article>`;
+  }).join("");
   const actions = (inspector.actions || []).map((action) => `<button type="button" class="${action.kind === "session" ? "" : "secondary"}" data-work-action="${escapeHtml(action.id)}">${escapeHtml(action.label)}</button>`).join("");
   const capabilities = node.kind === "delivery"
     ? `<fieldset class="work-graph-capabilities"><legend>Delivery capabilities</legend>${["shape", "spec", "tickets", "implement", "verify", "accept"].map((capability) => `<label><input type="checkbox" value="${capability}" ${node.data?.capabilities?.includes(capability) ? "checked" : ""} ${["implement", "verify"].includes(capability) ? "disabled" : ""}> ${escapeHtml(capability)}</label>`).join("")}<button type="button" class="secondary" data-work-action="delivery.configure">Save path</button></fieldset>`
@@ -69,15 +79,22 @@ function renderWorkGraphInspector(inspector, initiative) {
       <label><span>Risk level</span><select data-work-risk-level><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label></div>
     </fieldset>`
     : "";
+  const acceptedFraming = node.kind === "outcome" && node.data?.targetCustomer
+    ? `<section><h3>Accepted framing</h3><dl class="work-graph-framing"><div><dt>Desired outcome</dt><dd>${escapeHtml(node.data.desiredOutcome)}</dd></div><div><dt>Target customer</dt><dd>${escapeHtml(node.data.targetCustomer)}</dd></div></dl></section>` : "";
+  const sessionPurpose = node.kind === "outcome"
+    ? "Assess this opportunity collaboratively and propose evidence, assumptions, unknowns, risks, and the smallest useful discovery moves."
+    : `Work on ${node.title} in service of ${initiative.desiredOutcome}`;
   return `<div class="work-graph-inspector-content">
     <p class="eyebrow">${escapeHtml(node.kind)}</p>
     <h2>${escapeHtml(node.title)}</h2>
     <p>${escapeHtml(node.summary || inspector.meaning)}</p>
     <section><h3>Suggested next move</h3><p>${escapeHtml(inspector.suggestedMove || "Choose the next useful action.")}</p></section>
     <section><h3>Unknowns and risks</h3>${unknowns}</section>
+    ${acceptedFraming}
     ${capabilities}
     ${exploreInputs}
-    <section><h3>Actions</h3><label class="work-graph-purpose"><span>Session purpose</span><textarea data-work-session-purpose rows="3" placeholder="What should this session accomplish?">Work on ${escapeHtml(node.title)} in service of ${escapeHtml(initiative.desiredOutcome)}</textarea></label><div class="button-row">${actions}</div></section>
+    ${proposals ? `<section><h3>Contribution proposal</h3>${proposals}</section>` : ""}
+    <section><h3>Actions</h3><label class="work-graph-purpose"><span>Session purpose</span><textarea data-work-session-purpose rows="3" placeholder="What should this session accomplish?">${escapeHtml(sessionPurpose)}</textarea></label><div class="button-row">${actions}</div></section>
     <section><h3>Sessions</h3><div class="work-graph-session-links">${sessions}</div></section>
     <section><h3>History</h3>${history ? `<ol class="work-graph-history">${history}</ol>` : '<p class="status-meta">No node history yet.</p>'}</section>
   </div>`;
@@ -161,7 +178,7 @@ function createWorkGraphView({ agenticApp, activateView, onOpenSession, onOpenLi
     if (!current?.inspector?.node) return;
     const node = current.inspector.node;
     let input = {};
-    if (actionId === "session.start") {
+    if (actionId === "session.start" || actionId === "explore.assess-opportunity") {
       input.purpose = inspector.querySelector("[data-work-session-purpose]")?.value.trim() || `Work on ${node.title}`;
     } else if (actionId === "delivery.configure") {
       input.capabilities = [...inspector.querySelectorAll(".work-graph-capabilities input:checked")].map((control) => control.value);

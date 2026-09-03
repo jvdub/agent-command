@@ -30,17 +30,20 @@ function createExploreWorkflowModule() {
     version: 1,
     inspect({ initiative, node }) {
       const risks = initiative.risks || {};
+      const contributionReady = initiative.proposals.some((proposal) => proposal.nodeId === node.id && proposal.status === "pending");
+      const framingUnknowns = node.data?.unknowns || [];
       const unresolved = RISK_DIMENSIONS.filter((dimension) => !risks[dimension]?.assessment);
       return {
         meaning: node.kind === "outcome"
           ? "The measurable change this Initiative is trying to create."
           : "A learning item that can change whether or how the Initiative proceeds.",
         risks,
-        unknowns: unresolved.map((dimension) => `${dimension} risk has not been assessed`),
+        unknowns: [...framingUnknowns, ...unresolved.map((dimension) => `${dimension} risk has not been assessed`)],
         suggestedMove: unresolved.length
           ? `Assess ${unresolved[0]} risk`
           : "Evaluate current evidence and decide the next useful move",
         actions: [
+          ...(node.kind === "outcome" ? [nodeAction("explore.assess-opportunity", "Assess opportunity", { kind: "session", requiresInput: false })] : []),
           nodeAction("explore.add-problem", "Add problem or opportunity"),
           nodeAction("explore.add-assumption", "Add assumption"),
           nodeAction("explore.add-evidence", "Add evidence"),
@@ -48,7 +51,8 @@ function createExploreWorkflowModule() {
           nodeAction("explore.add-experiment", "Design test"),
           nodeAction("explore.record-risk", "Assess risk"),
           nodeAction("explore.form-bet", "Form Product Bet"),
-          nodeAction("session.start", "Start session", { kind: "session", requiresInput: false }),
+          ...(node.kind === "outcome" ? [] : [nodeAction("session.start", "Start session", { kind: "session", requiresInput: false })]),
+          ...(contributionReady ? [nodeAction("explore.accept-proposal", "Accept proposal", { requiresInput: false })] : []),
         ],
       };
     },
