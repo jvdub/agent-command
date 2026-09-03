@@ -57,6 +57,18 @@ function renderWorkGraphInspector(inspector, initiative) {
   const capabilities = node.kind === "delivery"
     ? `<fieldset class="work-graph-capabilities"><legend>Delivery capabilities</legend>${["shape", "spec", "tickets", "implement", "verify", "accept"].map((capability) => `<label><input type="checkbox" value="${capability}" ${node.data?.capabilities?.includes(capability) ? "checked" : ""} ${["implement", "verify"].includes(capability) ? "disabled" : ""}> ${escapeHtml(capability)}</label>`).join("")}<button type="button" class="secondary" data-work-action="delivery.configure">Save path</button></fieldset>`
     : "";
+  const exploreModuleId = initiative.modules?.find((module) => module.kind === "explore")?.id;
+  const exploreInputs = node.moduleId === exploreModuleId
+    ? `<fieldset class="work-graph-action-inputs"><legend>Action details</legend>
+      <label><span>Title</span><input data-work-action-title placeholder="Name the evidence, assumption, alternative, or bet"></label>
+      <label><span>Evidence, rationale, or assessment</span><textarea data-work-action-summary rows="3" placeholder="What do we know, believe, or need to assess?"></textarea></label>
+      <label><span>Target customer</span><input data-work-target-customer placeholder="Who is this bet for?"></label>
+      <label><span>Success measures</span><input data-work-success-measures placeholder="Separate measures with semicolons"></label>
+      <label><span>Accepted uncertainty</span><textarea data-work-accepted-uncertainty rows="2" placeholder="What uncertainty are we explicitly accepting?"></textarea></label>
+      <div class="work-graph-risk-inputs"><label><span>Risk dimension</span><select data-work-risk-dimension><option value="value">Value</option><option value="usability">Usability</option><option value="feasibility">Feasibility</option><option value="viability">Viability</option></select></label>
+      <label><span>Risk level</span><select data-work-risk-level><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label></div>
+    </fieldset>`
+    : "";
   return `<div class="work-graph-inspector-content">
     <p class="eyebrow">${escapeHtml(node.kind)}</p>
     <h2>${escapeHtml(node.title)}</h2>
@@ -64,6 +76,7 @@ function renderWorkGraphInspector(inspector, initiative) {
     <section><h3>Suggested next move</h3><p>${escapeHtml(inspector.suggestedMove || "Choose the next useful action.")}</p></section>
     <section><h3>Unknowns and risks</h3>${unknowns}</section>
     ${capabilities}
+    ${exploreInputs}
     <section><h3>Actions</h3><label class="work-graph-purpose"><span>Session purpose</span><textarea data-work-session-purpose rows="3" placeholder="What should this session accomplish?">Work on ${escapeHtml(node.title)} in service of ${escapeHtml(initiative.desiredOutcome)}</textarea></label><div class="button-row">${actions}</div></section>
     <section><h3>Sessions</h3><div class="work-graph-session-links">${sessions}</div></section>
     <section><h3>History</h3>${history ? `<ol class="work-graph-history">${history}</ol>` : '<p class="status-meta">No node history yet.</p>'}</section>
@@ -109,6 +122,7 @@ function createWorkGraphView({ agenticApp, activateView, onOpenSession, onOpenLi
 
   async function selectNode(nodeId) {
     if (!current || !nodeId) return;
+    const selectionChanged = current.initiative.viewState?.selectedNodeId !== nodeId;
     selectedNodeId = nodeId;
     current = await agenticApp.queryWorkGraph({ type: "inspect", initiativeId: current.initiative.id, nodeId });
     renderCurrent();
@@ -123,7 +137,6 @@ function createWorkGraphView({ agenticApp, activateView, onOpenSession, onOpenLi
   async function showInitiative(initiativeId) {
     current = await agenticApp.queryWorkGraph({ type: "initiative", initiativeId });
     selectedNodeId = current.initiative.viewState?.selectedNodeId || current.projection.nodes[0]?.id || null;
-    const selectionChanged = current.initiative.viewState?.selectedNodeId !== nodeId;
     await refreshList();
     renderCurrent();
     if (selectedNodeId) await selectNode(selectedNodeId);
@@ -153,20 +166,23 @@ function createWorkGraphView({ agenticApp, activateView, onOpenSession, onOpenLi
     } else if (actionId === "delivery.configure") {
       input.capabilities = [...inspector.querySelectorAll(".work-graph-capabilities input:checked")].map((control) => control.value);
     } else if (/^explore\.add-/u.test(actionId)) {
-      const suggested = actionId.replace("explore.add-", "").replaceAll("-", " ");
-      const actionTitle = window.prompt(`Title for the new ${suggested}:`);
+      const actionTitle = inspector.querySelector("[data-work-action-title]")?.value.trim();
       if (!actionTitle) return;
-      input = { title: actionTitle, summary: window.prompt("What do we know or believe?") || "" };
+      input = { title: actionTitle, summary: inspector.querySelector("[data-work-action-summary]")?.value.trim() || "" };
     } else if (actionId === "explore.record-risk") {
-      input = { dimension: window.prompt("Risk dimension: value, usability, feasibility, or viability") || "", level: window.prompt("Risk level: low, medium, or high") || "", assessment: window.prompt("Assessment and rationale") || "" };
-    } else if (actionId === "explore.form-bet") {
-      const measures = window.prompt("Success measures, separated by semicolons:");
       input = {
-        title: window.prompt("Product Bet title:") || "",
-        targetCustomer: window.prompt("Who is this bet for?") || "",
-        rationale: window.prompt("Why is this worth betting on now?") || "",
-        successMeasures: String(measures || "").split(";"),
-        acceptedUncertainty: window.prompt("What uncertainty are we explicitly accepting?") || "",
+        dimension: inspector.querySelector("[data-work-risk-dimension]")?.value || "value",
+        level: inspector.querySelector("[data-work-risk-level]")?.value || "medium",
+        assessment: inspector.querySelector("[data-work-action-summary]")?.value.trim() || "",
+      };
+    } else if (actionId === "explore.form-bet") {
+      const measures = inspector.querySelector("[data-work-success-measures]")?.value || "";
+      input = {
+        title: inspector.querySelector("[data-work-action-title]")?.value.trim() || "",
+        targetCustomer: inspector.querySelector("[data-work-target-customer]")?.value.trim() || "",
+        rationale: inspector.querySelector("[data-work-action-summary]")?.value.trim() || "",
+        successMeasures: String(measures).split(";").map((measure) => measure.trim()).filter(Boolean),
+        acceptedUncertainty: inspector.querySelector("[data-work-accepted-uncertainty]")?.value.trim() || "",
       };
     }
     try {

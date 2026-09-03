@@ -61,6 +61,7 @@ function createManagedDeliveryWorkflowModule() {
     version: 1,
     inspect({ initiative, node }) {
       const capabilities = node.data?.capabilities || [];
+      const contributionReady = initiative.sessionLinks.some((link) => link.nodeId === node.id && link.contributionState === "review_required");
       const missingExecution = ["implement", "verify"].filter((item) => !capabilities.includes(item));
       return {
         meaning: node.kind === "delivery"
@@ -74,6 +75,7 @@ function createManagedDeliveryWorkflowModule() {
         actions: [
           nodeAction("delivery.configure", "Configure delivery path"),
           nodeAction("session.start", "Start session", { kind: "session", requiresInput: false }),
+          ...(contributionReady ? [nodeAction("session.accept", "Accept contribution", { requiresInput: false })] : []),
           ...(node.data?.legacyManagedRunId ? [nodeAction("delivery.open-legacy", "Open delivery workflow", { requiresInput: false })] : []),
         ],
       };

@@ -270,6 +270,12 @@ function createWorkGraphService({
       }
       children.push(child);
     }
+    for (let index = 0; index < children.length; index += 1) {
+      if (children[index].state === "completed") continue;
+      children[index].state = index === 0 || children[index - 1].state === "completed"
+        ? "ready"
+        : "blocked";
+    }
     initiative.edges = initiative.edges.filter((edge) => !(edge.data?.deliverySequenceFor === node.id));
     for (let index = 1; index < children.length; index += 1) {
       initiative.edges.push({ id: idFactory(), from: children[index - 1].id, to: children[index].id, relation: "requires", data: { deliverySequenceFor: node.id } });
@@ -323,7 +329,7 @@ function createWorkGraphService({
     const node = initiative.nodes.find((candidate) => candidate.id === command.nodeId);
     if (!node) throw new Error("Work Graph node not found.");
     const purpose = String(command.input?.purpose || `Work on ${node.title}`).trim();
-    const role = node.capability === "execute" ? "implementer" : "planner";
+    const role = node.capability === "execute" ? "implementer" : node.capability === "verify" ? "verifier" : "planner";
     const launch = workerProviderRegistry.buildInteractiveLaunch({
       role,
       selection: command.input?.routing || {},
@@ -346,6 +352,7 @@ function createWorkGraphService({
       cols: 120,
       rows: 36,
     }, cwd);
+    node.state = "active";
     const link = { nodeId: node.id, sessionId: session.id, role, promptRevision: initiative.revision, contributionState: "active", linkedAt: now() };
     initiative.sessionLinks.push(link);
     try {
@@ -359,10 +366,50 @@ function createWorkGraphService({
     return { ...saved, session: clone(session), prompt };
   }
 
+  function recordSessionExit(initiative, command) {
+    const link = initiative.sessionLinks.find((candidate) => candidate.sessionId === command.sessionId);
+    if (!link) return { initiative: clone(initiative), projection: project(initiative), event: null };
+    const node = initiative.nodes.find((candidate) => candidate.id === link.nodeId);
+    if (!node) throw new Error("Linked Work Graph node not found.");
+    if (command.stoppedByUser) {
+      link.contributionState = "cancelled";
+      node.state = "ready";
+      return saveMutation(initiative, "Node session stopped without a contribution.", node.id, { sessionId: link.sessionId });
+    }
+    if (Number(command.exitCode) !== 0) {
+      link.contributionState = "failed";
+      node.state = "blocked";
+      return saveMutation(initiative, `Node session failed with exit code ${command.exitCode}.`, node.id, { sessionId: link.sessionId });
+    }
+    link.contributionState = "review_required";
+    node.state = "review_required";
+    return saveMutation(initiative, "Agent contribution is ready for review.", node.id, { sessionId: link.sessionId });
+  }
+
+  function acceptSessionContribution(initiative, command) {
+    const node = initiative.nodes.find((candidate) => candidate.id === command.nodeId);
+    if (!node) throw new Error("Work Graph node not found.");
+    const link = [...initiative.sessionLinks].reverse().find((candidate) => candidate.nodeId === node.id && candidate.contributionState === "review_required");
+    if (!link) throw new Error("No agent contribution is ready for acceptance.");
+    link.contributionState = "accepted";
+    node.state = "completed";
+    const nextEdge = initiative.edges.find((edge) => edge.from === node.id && edge.relation === "requires" && edge.data?.deliverySequenceFor);
+    const nextNode = nextEdge && initiative.nodes.find((candidate) => candidate.id === nextEdge.to);
+    if (nextNode && nextNode.state !== "completed") nextNode.state = "ready";
+    const parent = node.parentId && initiative.nodes.find((candidate) => candidate.id === node.parentId);
+    if (parent) {
+      const children = initiative.nodes.filter((candidate) => candidate.parentId === parent.id && candidate.data?.deliveryCapability);
+      if (children.length && children.every((candidate) => candidate.state === "completed")) parent.state = "completed";
+    }
+    return saveMutation(initiative, "Agent contribution accepted.", node.id, { sessionId: link.sessionId });
+  }
+
   function dispatch(command = {}) {
     if (command.type === "createInitiative") return createInitiative(command.input);
     const initiative = requireInitiative(command.initiativeId);
     requireRevision(initiative, command.expectedRevision);
+    if (command.type === "recordSessionExit") return recordSessionExit(initiative, command);
+    if (command.type === "applyAction" && command.actionId === "session.accept") return acceptSessionContribution(initiative, command);
     if (command.type === "applyAction" && command.actionId === "session.start") return startNodeSession(initiative, command);
     if (command.type === "applyAction" && /^explore\.add-/u.test(command.actionId || "")) return addNode(initiative, command);
     if (command.type === "applyAction" && command.actionId === "explore.record-risk") {

@@ -3554,6 +3554,18 @@ function bindGlobalEvents() {
     manualTerminals,
     updateSessions,
     setStatus,
+    handleSessionExit: async ({ sessionId, exitCode, signal, stoppedByUser }) => {
+      const owner = workGraphSessionOwners.get(sessionId);
+      if (!owner?.initiativeId) return;
+      await agenticApp.dispatchWorkGraph({
+        type: "recordSessionExit",
+        initiativeId: owner.initiativeId,
+        sessionId,
+        exitCode,
+        signal,
+        stoppedByUser,
+      });
+    },
   });
 }
 

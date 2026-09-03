@@ -1,6 +1,7 @@
 const path = require("path");
 const fs = require("fs");
-const { test, expect, _electron: electron } = require("@playwright/test");
+const { test, expect } = require("@playwright/test");
+const { launchElectronApp } = require("./helpers/electronApp");
 
 test("clicking a modified file opens visible content in the file drawer", async ({
 }, testInfo) => {
@@ -9,27 +10,8 @@ test("clicking a modified file opens visible content in the file drawer", async 
   const fixturePath = path.join(rootDir, ...fixtureRelativePath.split("/"));
   const fixtureContent = "modified file drawer fixture";
   fs.writeFileSync(fixturePath, fixtureContent, "utf8");
-  const appDataDir = testInfo.outputPath("appdata");
-  fs.mkdirSync(appDataDir, { recursive: true });
-  let electronApp = null;
-
+  const { electronApp, window } = await launchElectronApp(testInfo);
   try {
-    electronApp = await electron.launch({
-      args: [
-        "--disable-gpu",
-        "--no-sandbox",
-        `--user-data-dir=${appDataDir}`,
-        rootDir,
-      ],
-      cwd: rootDir,
-      env: {
-        ...process.env,
-        APPDATA: appDataDir,
-        LOCALAPPDATA: appDataDir,
-      },
-    });
-    const window = await electronApp.firstWindow();
-    await window.waitForLoadState("domcontentloaded");
     await window
       .getByRole("button", { name: "Create session" })
       .click({ noWaitAfter: true });

@@ -5,6 +5,13 @@ const rootDir = path.resolve(__dirname, "..", "..");
 
 async function launchElectronApp(testInfo, name = "appdata", options = {}) {
   const appDataDir = testInfo.outputPath(name);
+  const launchEnv = {
+    ...process.env,
+    APPDATA: appDataDir,
+    LOCALAPPDATA: appDataDir,
+    ...(options.env || {}),
+  };
+  delete launchEnv.ELECTRON_RUN_AS_NODE;
   const electronApp = await electron.launch({
     args: [
       "--disable-gpu",
@@ -13,19 +20,16 @@ async function launchElectronApp(testInfo, name = "appdata", options = {}) {
       rootDir,
     ],
     cwd: rootDir,
-    env: {
-      ...process.env,
-      APPDATA: appDataDir,
-      LOCALAPPDATA: appDataDir,
-      ...(options.env || {}),
-    },
+    env: launchEnv,
   });
   const window = await electronApp.firstWindow();
+  const pageErrors = [];
+  window.on("pageerror", (error) => pageErrors.push(error));
   await window.waitForLoadState("domcontentloaded");
   // Electron can expose the first renderer just before Playwright's main-process
   // execution context finishes settling after app-ready startup work.
   await window.waitForTimeout(100);
-  return { appDataDir, electronApp, rootDir, window };
+  return { appDataDir, electronApp, pageErrors, rootDir, window };
 }
 
 async function startShellSession(window, options = {}) {

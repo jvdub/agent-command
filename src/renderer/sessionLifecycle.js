@@ -14,6 +14,7 @@ export function bindSessionEvents({
   manualTerminals,
   updateSessions,
   setStatus,
+  handleSessionExit,
 }) {
   agenticApp.onSessionData(({ sessionId, data }) => {
     updateInsightFromOutput(sessionId, data);
@@ -53,6 +54,11 @@ export function bindSessionEvents({
           ? "Session exited"
           : `Session exited with code ${exitCode}; check the terminal output`,
       );
+    }
+
+    if (handleSessionExit) {
+      Promise.resolve(handleSessionExit({ sessionId, exitCode, signal, stoppedByUser }))
+        .catch((error) => setStatus("Error", error.message || "Unable to update linked work"));
     }
 
     scheduleUiRefresh();
