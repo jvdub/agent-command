@@ -9,15 +9,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .manage(features::sessions::Session::default())
         .setup(platform::setup)
-        .invoke_handler(tauri::generate_handler![
-            platform::health,
-            platform::terminal_defaults,
-            platform::terminal_start,
-            platform::terminal_input,
-            platform::terminal_resize,
-            platform::terminal_poll,
-            platform::terminal_stop
-        ])
+        .invoke_handler(ipc().invoke_handler())
         .build(tauri::generate_context!())
         .expect("Agentic Command failed to run");
     #[cfg(feature = "native-smoke")]
@@ -41,4 +33,27 @@ pub fn run() {
             }
         }
     });
+}
+
+fn ipc() -> tauri_specta::Builder<tauri::Wry> {
+    tauri_specta::Builder::new().commands(tauri_specta::collect_commands![
+        platform::health,
+        platform::terminal_defaults,
+        platform::terminal_start,
+        platform::terminal_input,
+        platform::terminal_resize,
+        platform::terminal_current,
+        platform::terminal_read,
+        platform::terminal_stop
+    ])
+}
+
+#[test]
+#[ignore = "run explicitly to update generated IPC bindings"]
+fn export_ipc_bindings() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../src/tauri-renderer/generated/bindings.ts");
+    ipc()
+        .export(specta_typescript::Typescript::default(), path)
+        .expect("generate TypeScript IPC bindings");
 }

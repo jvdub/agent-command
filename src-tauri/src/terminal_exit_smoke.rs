@@ -62,7 +62,15 @@ fn exercise(app: &AppHandle, directory: PathBuf) -> Result<(), String> {
     let deadline = Instant::now() + TIMEOUT;
     let mut output = Vec::new();
     let pids = loop {
-        let snapshot = session.poll().map_err(|error| format!("{error:?}"))?;
+        let snapshot = session
+            .snapshot(
+                session
+                    .current_id()
+                    .map_err(|error| format!("{error:?}"))?
+                    .ok_or("Missing terminal session")?,
+                output.len() as u64,
+            )
+            .map_err(|error| format!("{error:?}"))?;
         output.extend(snapshot.output);
         if let Some(pids) = String::from_utf8_lossy(&output).lines().find_map(|line| {
             let (_, pair) = line.split_once(MARKER)?;

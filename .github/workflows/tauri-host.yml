@@ -30,6 +30,8 @@ jobs:
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - run: npm run tauri:build -- --features native-smoke
       - run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml --lib
+      - run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml --lib export_ipc_bindings -- --ignored
+      - run: git diff --exit-code -- src/tauri-renderer/generated/bindings.ts
       - if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/smoke-tauri-host.ps1 -Binary ./src-tauri/target/release/agentic-command.exe

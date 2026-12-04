@@ -8,6 +8,8 @@ Run `npm run tauri:build` for a standalone binary under `src-tauri/target/releas
 
 Run the native PTY tests with `cargo test --release --locked --manifest-path src-tauri/Cargo.toml --lib`. For a packaged app window-close check, build with `npm run tauri:build -- --features native-smoke` and pass the binary to `pwsh -File scripts/smoke-tauri-terminal-exit.ps1 -Binary <path>`. On headless Linux, run that script under Xvfb as well.
 
+After changing a Rust IPC contract, run `cargo test --release --locked --manifest-path src-tauri/Cargo.toml --lib export_ipc_bindings -- --ignored` to regenerate the renderer bindings. The terminal preview uses Tauri Specta and Specta 2.0.0-rc.26 with Specta TypeScript 0.0.13. These pinned versions generate a typed channel argument for terminal output. On Windows, build the standalone app and run `node scripts/smoke-tauri-terminal-stream.mjs` to verify output ordering, Unicode, replay after reloading the WebView, and interactive input. This test opens a temporary loopback DevTools endpoint on its own WebView instance.
+
 Desktop wrapper for interactive agent CLIs running inside a real pseudo-terminal.
 
 ## Platform support

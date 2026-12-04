@@ -1,35 +1,25 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel } from "@tauri-apps/api/core";
+import { commands, type LaunchRequest, type Snapshot_Deserialize } from "./generated/bindings";
 
-export interface Health {
-  ready: boolean;
+async function unwrap<T>(result: Promise<{ status: "ok"; data: T } | { status: "error"; error: unknown }>): Promise<T> {
+  const response = await result;
+  if (response.status === "error") throw response.error;
+  return response.data;
 }
 
-export function getNativeHealth(): Promise<Health> {
-  return invoke<Health>("health");
-}
-
-interface TerminalDefaults {
-  program: string;
-  directory: string;
-}
-
-interface LaunchRequest extends TerminalDefaults {
-  args: string[];
-  cols: number;
-  rows: number;
-}
-
-interface TerminalSnapshot {
-  output: number[];
-  outputDropped: boolean;
-  exitCode: number | null;
+export function getNativeHealth() {
+  return unwrap(commands.health(null));
 }
 
 export const nativeTerminal = {
-  defaults: () => invoke<TerminalDefaults>("terminal_defaults"),
-  start: (request: LaunchRequest) => invoke<void>("terminal_start", { request }),
-  write: (input: string) => invoke<void>("terminal_input", { input }),
-  resize: (cols: number, rows: number) => invoke<void>("terminal_resize", { cols, rows }),
-  poll: () => invoke<TerminalSnapshot>("terminal_poll"),
-  stop: () => invoke<void>("terminal_stop"),
+  defaults: () => unwrap(commands.terminalDefaults()),
+  start: (request: LaunchRequest) => unwrap(commands.terminalStart(request)),
+  write: (input: string) => unwrap(commands.terminalInput(input)),
+  resize: (cols: number, rows: number) => unwrap(commands.terminalResize(cols, rows)),
+  current: () => unwrap(commands.terminalCurrent()),
+  read: (sessionId: number, cursor: string) => new Promise<Snapshot_Deserialize>((resolve, reject) => {
+    const output = new Channel<Snapshot_Deserialize>(resolve);
+    void unwrap(commands.terminalRead(sessionId, cursor, output)).catch(reject);
+  }),
+  stop: () => unwrap(commands.terminalStop()),
 };

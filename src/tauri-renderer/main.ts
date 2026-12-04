@@ -30,6 +30,9 @@ observer.observe(mount);
 
 let active = false;
 let generation = 0;
+let sessionId: number | null = null;
+let cursor = "0";
+let decoder = new TextDecoder();
 let pendingInput = "";
 let writing = false;
 const MAX_PENDING_INPUT = 64 * 1024;
@@ -48,22 +51,29 @@ function setActive(running: boolean) {
   if (!running) pendingInput = "";
 }
 
-async function poll(current: number) {
-  if (!active || generation !== current) return;
+async function stream(current: number) {
+  if (!active || generation !== current || sessionId === null) return;
   try {
-    const snapshot = await nativeTerminal.poll();
+    const snapshot = await nativeTerminal.read(sessionId, cursor);
     if (generation !== current) return;
-    if (snapshot.outputDropped) terminal.writeln("\r\n[Terminal output buffer overflowed]");
-    if (snapshot.output.length) {
-      await new Promise<void>((resolve) => terminal.write(new Uint8Array(snapshot.output), resolve));
+    if (snapshot.resync) {
+      terminal.reset();
+      decoder = new TextDecoder();
+      terminal.writeln("[Terminal output exceeded the replay window. Replaying retained output.]");
+    }
+    const exitCode = snapshot.exitCode ?? null;
+    const output = decoder.decode(new Uint8Array(snapshot.output), { stream: exitCode === null });
+    if (output) {
+      await new Promise<void>((resolve) => terminal.write(output, resolve));
     }
     if (generation !== current) return;
-    if (snapshot.exitCode !== null) {
+    cursor = snapshot.nextCursor;
+    if (exitCode !== null) {
       setActive(false);
-      status!.textContent = `Exited with code ${snapshot.exitCode}`;
+      status!.textContent = `Exited with code ${exitCode}`;
       return;
     }
-    window.setTimeout(() => void poll(current), 25);
+    void stream(current);
   } catch (error) {
     if (generation === current) showError(error);
   }
@@ -117,18 +127,20 @@ form.addEventListener("submit", async (event) => {
       throw new Error("Arguments must be a JSON array of strings");
     }
     fit.fit();
-    await nativeTerminal.start({
+    sessionId = await nativeTerminal.start({
       program: program.value,
       args: launchArgs,
       directory: directory.value,
       cols: terminal.cols,
       rows: terminal.rows,
     });
+    cursor = "0";
+    decoder = new TextDecoder();
     terminal.reset();
     setActive(true);
     status.textContent = "Running";
     terminal.focus();
-    void poll(++generation);
+    void stream(++generation);
   } catch (error) {
     showError(error);
     setActive(false);
@@ -146,16 +158,22 @@ stop.addEventListener("click", async () => {
   } catch (error) {
     showError(error);
     stop.disabled = false;
-    void poll(generation);
+    void stream(generation);
   }
 });
 
-void Promise.all([getNativeHealth(), nativeTerminal.defaults()]).then(
-  ([{ ready }, defaults]) => {
+void Promise.all([getNativeHealth(), nativeTerminal.defaults(), nativeTerminal.current()]).then(
+  ([{ ready }, defaults, existingSession]) => {
     program.value = defaults.program;
     directory.value = defaults.directory;
     start.disabled = !ready;
     status.textContent = ready ? "Desktop host ready" : "Desktop host unavailable";
+    if (ready && existingSession !== null) {
+      sessionId = existingSession;
+      setActive(true);
+      status.textContent = "Reconnecting to terminal";
+      void stream(++generation);
+    }
   },
   () => {
     status.textContent = "Desktop host unavailable";

@@ -73,12 +73,13 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 pub struct Health {
     ready: bool,
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn health(
     profile: tauri::State<'_, Profile>,
     diagnostic: Option<String>,
@@ -95,13 +96,14 @@ pub fn health(
     Ok(Health { ready: true })
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 pub struct TerminalDefaults {
     program: String,
     directory: PathBuf,
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn terminal_defaults(app: tauri::AppHandle) -> Result<TerminalDefaults, String> {
     let program = if cfg!(windows) {
         "powershell.exe".into()
@@ -113,45 +115,88 @@ pub fn terminal_defaults(app: tauri::AppHandle) -> Result<TerminalDefaults, Stri
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn terminal_start(
     session: tauri::State<'_, Session>,
     request: LaunchRequest,
-) -> Result<(), TerminalError> {
-    terminal_task(session, move |session| session.start(request)).await
+) -> Result<u32, TerminalError> {
+    terminal_task(&session, move |session| session.start(request)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn terminal_input(
     session: tauri::State<'_, Session>,
     input: String,
 ) -> Result<(), TerminalError> {
-    terminal_task(session, move |session| session.write(&input)).await
+    terminal_task(&session, move |session| session.write(&input)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn terminal_resize(
     session: tauri::State<'_, Session>,
     cols: u16,
     rows: u16,
 ) -> Result<(), TerminalError> {
-    terminal_task(session, move |session| session.resize(cols, rows)).await
+    terminal_task(&session, move |session| session.resize(cols, rows)).await
 }
 
 #[tauri::command]
-pub async fn terminal_poll(session: tauri::State<'_, Session>) -> Result<Snapshot, TerminalError> {
-    terminal_task(session, Session::poll).await
+#[specta::specta]
+pub fn terminal_current(session: tauri::State<'_, Session>) -> Result<Option<u32>, TerminalError> {
+    session.current_id()
 }
 
 #[tauri::command]
+#[specta::specta]
+pub async fn terminal_read(
+    session: tauri::State<'_, Session>,
+    window: tauri::WebviewWindow,
+    session_id: u32,
+    cursor: String,
+    output: tauri::ipc::Channel<Snapshot>,
+) -> Result<(), TerminalError> {
+    use crate::features::sessions::error;
+    if window.label() != "main" {
+        return Err(error(
+            "invalidWindow",
+            "Terminal output belongs to the main window",
+        ));
+    }
+    let cursor = cursor.parse().map_err(|e| error("invalidCursor", e))?;
+    let read = terminal_task(&session, move |session| session.begin_read(session_id)).await?;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(1);
+    loop {
+        let frame = terminal_task(&session, move |session| {
+            session.snapshot(session_id, cursor)
+        })
+        .await?;
+        if !session.is_current_read(read) {
+            return Err(error("streamReplaced", "A newer terminal reader took over"));
+        }
+        if tokio::time::Instant::now() >= deadline
+            || !frame.output.is_empty()
+            || frame.resync
+            || frame.exit_code.is_some()
+        {
+            return output.send(frame).map_err(|e| error("streamClosed", e));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn terminal_stop(session: tauri::State<'_, Session>) -> Result<(), TerminalError> {
-    terminal_task(session, Session::stop).await
+    terminal_task(&session, Session::stop).await
 }
 
 async fn terminal_task<T: Send + 'static>(
-    session: tauri::State<'_, Session>,
+    session: &Session,
     task: impl FnOnce(&Session) -> Result<T, TerminalError> + Send + 'static,
 ) -> Result<T, TerminalError> {
-    let session = session.inner().clone();
+    let session = session.clone();
     tauri::async_runtime::spawn_blocking(move || task(&session))
         .await
         .map_err(|error| crate::features::sessions::error("nativeTaskFailed", error))?

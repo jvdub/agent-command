@@ -4,11 +4,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 const OUTPUT_CAPACITY: usize = 256 * 1024;
-const POLL_SIZE: usize = 16 * 1024;
+const FRAME_SIZE: usize = 16 * 1024;
 
 #[derive(Clone, Default)]
 pub struct Session(Arc<State>);
@@ -17,10 +17,14 @@ pub struct Session(Arc<State>);
 struct State {
     running: Mutex<Option<Running>>,
     shutting_down: AtomicBool,
+    next_id: AtomicU32,
+    read_sequence: AtomicU32,
 }
 
 struct Running {
     pty: Pty,
+    id: u32,
+    finished: bool,
     output: Arc<Mutex<OutputBuffer>>,
     exit_code: Option<u32>,
 }
@@ -28,11 +32,11 @@ struct Running {
 #[derive(Default)]
 struct OutputBuffer {
     bytes: VecDeque<u8>,
-    dropped: bool,
+    first: u64,
     closed: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LaunchRequest {
     pub(crate) program: String,
@@ -42,7 +46,7 @@ pub struct LaunchRequest {
     pub(crate) rows: u16,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalError {
     code: &'static str,
@@ -56,12 +60,56 @@ pub(crate) fn error(code: &'static str, message: impl ToString) -> TerminalError
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     pub(crate) output: Vec<u8>,
-    output_dropped: bool,
-    exit_code: Option<u32>,
+    pub(crate) next_cursor: String,
+    pub(crate) resync: bool,
+    pub(crate) exit_code: Option<u32>,
+}
+
+impl OutputBuffer {
+    fn append(&mut self, output: &[u8]) {
+        let excess = (self.bytes.len() + output.len()).saturating_sub(OUTPUT_CAPACITY);
+        let evicted = excess.min(self.bytes.len());
+        self.bytes.drain(..evicted);
+        self.bytes.extend(&output[excess - evicted..]);
+        self.first += excess as u64;
+    }
+
+    fn snapshot(&self, cursor: u64, exit_code: Option<u32>) -> Snapshot {
+        let end = self.first + self.bytes.len() as u64;
+        let resync = cursor < self.first || cursor > end;
+        let start_cursor = if resync {
+            let continuation_bytes = self
+                .bytes
+                .iter()
+                .take_while(|byte| **byte & 0b1100_0000 == 0b1000_0000)
+                .count() as u64;
+            self.first + continuation_bytes
+        } else {
+            cursor
+        };
+        let output: Vec<u8> = self
+            .bytes
+            .iter()
+            .skip((start_cursor - self.first) as usize)
+            .take(FRAME_SIZE)
+            .copied()
+            .collect();
+        let next_cursor = start_cursor + output.len() as u64;
+        Snapshot {
+            output,
+            next_cursor: next_cursor.to_string(),
+            resync,
+            exit_code: if self.closed && next_cursor == end {
+                exit_code
+            } else {
+                None
+            },
+        }
+    }
 }
 
 fn terminal_size(cols: u16, rows: u16) -> Result<PtySize, TerminalError> {
@@ -85,7 +133,7 @@ impl Session {
         use_session(&mut session)
     }
 
-    pub fn start(&self, request: LaunchRequest) -> Result<(), TerminalError> {
+    pub fn start(&self, request: LaunchRequest) -> Result<u32, TerminalError> {
         let size = terminal_size(request.cols, request.rows)?;
         let directory = Path::new(&request.directory);
         if !directory.is_absolute() || !directory.is_dir() {
@@ -98,7 +146,7 @@ impl Session {
             if self.0.shutting_down.load(Ordering::Acquire) {
                 return Err(error("shuttingDown", "The desktop application is closing"));
             }
-            if session.is_some() {
+            if session.as_ref().is_some_and(|running| !running.finished) {
                 return Err(error("alreadyRunning", "A terminal session already exists"));
             }
             let (pty, mut reader) = Pty::start(&request.program, &request.args, directory, size)
@@ -116,11 +164,7 @@ impl Session {
                                 let Ok(mut buffer) = worker_output.lock() else {
                                     return;
                                 };
-                                let excess =
-                                    (buffer.bytes.len() + count).saturating_sub(OUTPUT_CAPACITY);
-                                buffer.bytes.drain(..excess);
-                                buffer.dropped |= excess > 0;
-                                buffer.bytes.extend(&chunk[..count]);
+                                buffer.append(&chunk[..count]);
                             }
                             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                             Err(_) => break,
@@ -131,12 +175,15 @@ impl Session {
                     }
                 })
                 .map_err(|e| error("readerFailed", e))?;
+            let id = self.0.next_id.fetch_add(1, Ordering::Relaxed) + 1;
             *session = Some(Running {
                 pty,
+                id,
+                finished: false,
                 output,
                 exit_code: None,
             });
-            Ok(())
+            Ok(id)
         })
     }
 
@@ -179,32 +226,42 @@ impl Session {
         })
     }
 
-    pub fn poll(&self) -> Result<Snapshot, TerminalError> {
+    pub fn current_id(&self) -> Result<Option<u32>, TerminalError> {
+        self.access(|session| Ok(session.as_ref().map(|running| running.id)))
+    }
+
+    pub fn begin_read(&self, session_id: u32) -> Result<u32, TerminalError> {
+        self.access(|session| {
+            if session.as_ref().map(|running| running.id) != Some(session_id) {
+                return Err(error("notRunning", "Terminal session is unavailable"));
+            }
+            Ok(self
+                .0
+                .read_sequence
+                .fetch_add(1, Ordering::AcqRel)
+                .wrapping_add(1))
+        })
+    }
+
+    pub fn is_current_read(&self, read: u32) -> bool {
+        self.0.read_sequence.load(Ordering::Acquire) == read
+    }
+
+    pub fn snapshot(&self, id: u32, cursor: u64) -> Result<Snapshot, TerminalError> {
         self.access(|session| {
             let running = session
                 .as_mut()
+                .filter(|running| running.id == id)
                 .ok_or_else(|| error("notRunning", "Start a terminal first"))?;
             if running.exit_code.is_none() {
                 running.exit_code = running.pty.try_exit().map_err(|e| error("waitFailed", e))?;
             }
             let snapshot = {
-                let mut buffer = running.output.lock().map_err(|e| error("outputLock", e))?;
-                let count = buffer.bytes.len().min(POLL_SIZE);
-                let output = buffer.bytes.drain(..count).collect();
-                let output_dropped = std::mem::take(&mut buffer.dropped);
-                let exit_code = if buffer.closed && buffer.bytes.is_empty() {
-                    running.exit_code
-                } else {
-                    None
-                };
-                Snapshot {
-                    output,
-                    output_dropped,
-                    exit_code,
-                }
+                let buffer = running.output.lock().map_err(|e| error("outputLock", e))?;
+                buffer.snapshot(cursor, running.exit_code)
             };
             if snapshot.exit_code.is_some() {
-                *session = None;
+                running.finished = true;
             }
             Ok(snapshot)
         })
@@ -230,6 +287,49 @@ mod tests {
     use super::*;
     use std::time::{Duration, Instant};
 
+    #[test]
+    fn output_snapshot_replays_numbered_batches_without_consuming_them() {
+        let mut buffer = OutputBuffer::default();
+        let numbered: Vec<u8> = (0..FRAME_SIZE * 3).map(|i| (i % 251) as u8).collect();
+        buffer.append(&numbered[..FRAME_SIZE - 1]);
+        let first = buffer.snapshot(0, None);
+        buffer.append(&numbered[FRAME_SIZE - 1..]);
+        let second = buffer.snapshot(first.next_cursor.parse().unwrap(), None);
+        let replay = buffer.snapshot(first.next_cursor.parse().unwrap(), None);
+        assert_eq!(first.output, numbered[..FRAME_SIZE - 1]);
+        assert_eq!(second.output, numbered[FRAME_SIZE - 1..FRAME_SIZE * 2 - 1]);
+        assert_eq!(second.output, replay.output);
+        assert_eq!(second.next_cursor, replay.next_cursor);
+        assert!(!replay.resync);
+    }
+
+    #[test]
+    fn resync_keeps_only_the_bounded_tail_and_skips_split_utf8_prefix() {
+        let mut buffer = OutputBuffer::default();
+        buffer.append("😀".as_bytes());
+        buffer.append(&vec![b'.'; OUTPUT_CAPACITY - 2]);
+        let replay = buffer.snapshot(0, None);
+        assert!(replay.resync);
+        assert_eq!(buffer.bytes.len(), OUTPUT_CAPACITY);
+        assert_eq!(buffer.first, 2);
+        assert_eq!(replay.output, vec![b'.'; FRAME_SIZE]);
+        assert_eq!(replay.next_cursor, (FRAME_SIZE + 4).to_string());
+    }
+
+    #[test]
+    fn frames_preserve_a_character_split_across_reads_until_exit() {
+        let mut buffer = OutputBuffer::default();
+        let symbol = "😀".as_bytes();
+        buffer.append(&symbol[..2]);
+        let first = buffer.snapshot(0, Some(0));
+        buffer.append(&symbol[2..]);
+        buffer.closed = true;
+        let last = buffer.snapshot(first.next_cursor.parse().unwrap(), Some(0));
+        assert_eq!(first.exit_code, None);
+        assert_eq!(last.exit_code, Some(0));
+        assert_eq!([first.output, last.output].concat(), symbol);
+    }
+
     fn request(program: &str, args: &[&str], directory: &Path) -> LaunchRequest {
         LaunchRequest {
             program: program.into(),
@@ -244,8 +344,10 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(15);
         let mut bytes = Vec::new();
         while Instant::now() < deadline {
-            let update = session.poll().expect("poll session");
-            assert!(!update.output_dropped);
+            let update = session
+                .snapshot(session.current_id().unwrap().unwrap(), bytes.len() as u64)
+                .expect("snapshot session");
+            assert!(!update.resync);
             bytes.extend(update.output);
             if let Some(exit) = update.exit_code {
                 return (String::from_utf8_lossy(&bytes).into_owned(), exit);
@@ -393,7 +495,10 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(15);
         let mut output = Vec::new();
         let pids = loop {
-            output.extend(session.poll().unwrap().output);
+            let frame = session
+                .snapshot(session.current_id().unwrap().unwrap(), output.len() as u64)
+                .unwrap();
+            output.extend(frame.output);
             let display = String::from_utf8_lossy(&output);
             if let Some(pair) = display.lines().find_map(|line| {
                 let (_, suffix) = line.split_once("pids-")?;
