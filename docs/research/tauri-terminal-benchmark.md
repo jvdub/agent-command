@@ -43,12 +43,12 @@ The process tree includes the application, attached WebView descendants, and the
 
 ### Native Ubuntu
 
-The Ubuntu 24.04 x64 runner completed three paired trials at `3aed9d2` with kernel `7.0.0-1018-aws`, an Intel Xeon 6975P-C, and Node v22.23.5. Electron ran from source and Tauri ran as a standalone release binary. Run the Linux command above with `CI=true` to reproduce the runner launch flags. The raw samples are in the [native Ubuntu benchmark job](https://github.com/jvdub/agent-command/actions/runs/47363655192/job/145147550417).
+The Ubuntu 24.04 x64 runner completed three paired trials at `fa78d38` with kernel `7.0.0-1020-azure`, an AMD EPYC 7763, and Node v22.23.5. Electron ran from source and Tauri ran as a standalone release binary. Run the Linux command above with `CI=true` to reproduce the runner launch flags. The raw samples are in the [native Ubuntu benchmark job](https://github.com/jvdub/agent-command/actions/runs/47364637596/job/145150983890).
 
 | Application | Cold prompt | Idle RSS | Sustained RSS | Loaded echo |
 | --- | ---: | ---: | ---: | ---: |
-| Electron | 456.6 ms | 703.0 MiB | 719.9 MiB | 30.4 ms |
-| Tauri | 935.0 ms | 603.5 MiB | 618.7 MiB | 39.1 ms |
+| Electron | 658.2 ms | 700.5 MiB | 717.9 MiB | 32.2 ms |
+| Tauri | 1095.0 ms | 605.5 MiB | 629.4 MiB | 34.3 ms |
 
 ### Native Windows
 
