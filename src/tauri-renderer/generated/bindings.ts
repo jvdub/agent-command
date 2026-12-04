@@ -7,11 +7,11 @@ export const commands = {
 	health: (diagnostic: string | null) => typedError<Health, string>(__TAURI_INVOKE("health", { diagnostic })),
 	terminalDefaults: () => typedError<TerminalDefaults, string>(__TAURI_INVOKE("terminal_defaults")),
 	terminalStart: (request: LaunchRequest) => typedError<number, TerminalError>(__TAURI_INVOKE("terminal_start", { request })),
-	terminalInput: (input: string) => typedError<null, TerminalError>(__TAURI_INVOKE("terminal_input", { input })),
-	terminalResize: (cols: number, rows: number) => typedError<null, TerminalError>(__TAURI_INVOKE("terminal_resize", { cols, rows })),
+	terminalInput: (sessionId: number, input: string) => typedError<null, TerminalError>(__TAURI_INVOKE("terminal_input", { sessionId, input })),
+	terminalResize: (sessionId: number, cols: number, rows: number) => typedError<null, TerminalError>(__TAURI_INVOKE("terminal_resize", { sessionId, cols, rows })),
 	terminalCurrent: () => typedError<number | null, TerminalError>(__TAURI_INVOKE("terminal_current")),
 	terminalRead: (sessionId: number, cursor: string, output: Channel<Snapshot_Deserialize>) => typedError<null, TerminalError>(__TAURI_INVOKE("terminal_read", { sessionId, cursor, output })),
-	terminalStop: () => typedError<null, TerminalError>(__TAURI_INVOKE("terminal_stop")),
+	terminalStop: (sessionId: number) => typedError<null, TerminalError>(__TAURI_INVOKE("terminal_stop", { sessionId })),
 };
 
 /* Types */

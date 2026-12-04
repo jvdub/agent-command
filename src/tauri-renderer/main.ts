@@ -60,6 +60,7 @@ async function stream(current: number) {
       terminal.reset();
       decoder = new TextDecoder();
       terminal.writeln("[Terminal output exceeded the replay window. Replaying retained output.]");
+      status!.textContent = "Running (output resynced)";
     }
     const exitCode = snapshot.exitCode ?? null;
     const output = decoder.decode(new Uint8Array(snapshot.output), { stream: exitCode === null });
@@ -80,9 +81,10 @@ async function stream(current: number) {
 }
 
 async function flushInput() {
-  if (writing || !active) return;
+  if (writing || !active || sessionId === null) return;
   writing = true;
   const current = generation;
+  const id = sessionId;
   try {
     while (active && generation === current && pendingInput) {
       let size = Math.min(pendingInput.length, INPUT_CHUNK_SIZE);
@@ -90,7 +92,7 @@ async function flushInput() {
       if (size < pendingInput.length && lastUnit >= 0xd800 && lastUnit <= 0xdbff) size--;
       const input = pendingInput.slice(0, size);
       pendingInput = pendingInput.slice(size);
-      await nativeTerminal.write(input);
+      await nativeTerminal.write(id, input);
     }
   } catch (error) {
     if (generation === current) {
@@ -114,7 +116,11 @@ terminal.onData((input) => {
 });
 
 terminal.onResize(({ cols, rows }) => {
-  if (active) void nativeTerminal.resize(cols, rows).catch(showError);
+  if (!active || sessionId === null) return;
+  const current = generation;
+  void nativeTerminal.resize(sessionId, cols, rows).catch((error) => {
+    if (current === generation) showError(error);
+  });
 });
 
 form.addEventListener("submit", async (event) => {
@@ -148,11 +154,12 @@ form.addEventListener("submit", async (event) => {
 });
 
 stop.addEventListener("click", async () => {
+  if (sessionId === null) return;
   stop.disabled = true;
   pendingInput = "";
   generation++;
   try {
-    await nativeTerminal.stop();
+    await nativeTerminal.stop(sessionId);
     setActive(false);
     status.textContent = "Stopped";
   } catch (error) {

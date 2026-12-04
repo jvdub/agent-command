@@ -6,6 +6,7 @@ use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
+use tokio::sync::Notify;
 
 const OUTPUT_CAPACITY: usize = 256 * 1024;
 const FRAME_SIZE: usize = 16 * 1024;
@@ -19,6 +20,7 @@ struct State {
     shutting_down: AtomicBool,
     next_id: AtomicU32,
     read_sequence: AtomicU32,
+    changed: Arc<Notify>,
 }
 
 struct Running {
@@ -153,6 +155,7 @@ impl Session {
                 .map_err(|e| error("launchFailed", e))?;
             let output = Arc::new(Mutex::new(OutputBuffer::default()));
             let worker_output = output.clone();
+            let changed = Arc::clone(&self.0.changed);
             std::thread::Builder::new()
                 .name("terminal-reader".into())
                 .spawn(move || {
@@ -165,6 +168,7 @@ impl Session {
                                     return;
                                 };
                                 buffer.append(&chunk[..count]);
+                                changed.notify_waiters();
                             }
                             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                             Err(_) => break,
@@ -173,6 +177,7 @@ impl Session {
                     if let Ok(mut buffer) = worker_output.lock() {
                         buffer.closed = true;
                     }
+                    changed.notify_waiters();
                 })
                 .map_err(|e| error("readerFailed", e))?;
             let id = self.0.next_id.fetch_add(1, Ordering::Relaxed) + 1;
@@ -183,11 +188,12 @@ impl Session {
                 output,
                 exit_code: None,
             });
+            self.0.changed.notify_waiters();
             Ok(id)
         })
     }
 
-    pub fn write(&self, input: &str) -> Result<(), TerminalError> {
+    pub fn write(&self, id: u32, input: &str) -> Result<(), TerminalError> {
         if input.len() > 16 * 1024 {
             return Err(error(
                 "inputLimit",
@@ -197,6 +203,7 @@ impl Session {
         let writer = self.access(|session| {
             let running = session
                 .as_ref()
+                .filter(|running| running.id == id)
                 .ok_or_else(|| error("notRunning", "Start a terminal first"))?;
             running
                 .pty
@@ -210,11 +217,12 @@ impl Session {
             .map_err(|e| error("writeFailed", e))
     }
 
-    pub fn resize(&self, cols: u16, rows: u16) -> Result<(), TerminalError> {
+    pub fn resize(&self, id: u32, cols: u16, rows: u16) -> Result<(), TerminalError> {
         let size = terminal_size(cols, rows)?;
         self.access(|session| {
             let running = session
                 .as_ref()
+                .filter(|running| running.id == id)
                 .ok_or_else(|| error("notRunning", "Start a terminal first"))?;
             running
                 .pty
@@ -235,16 +243,22 @@ impl Session {
             if session.as_ref().map(|running| running.id) != Some(session_id) {
                 return Err(error("notRunning", "Terminal session is unavailable"));
             }
-            Ok(self
+            let read = self
                 .0
                 .read_sequence
                 .fetch_add(1, Ordering::AcqRel)
-                .wrapping_add(1))
+                .wrapping_add(1);
+            self.0.changed.notify_waiters();
+            Ok(read)
         })
     }
 
     pub fn is_current_read(&self, read: u32) -> bool {
         self.0.read_sequence.load(Ordering::Acquire) == read
+    }
+
+    pub fn changed(&self) -> &Notify {
+        &self.0.changed
     }
 
     pub fn snapshot(&self, id: u32, cursor: u64) -> Result<Snapshot, TerminalError> {
@@ -267,11 +281,23 @@ impl Session {
         })
     }
 
-    pub fn stop(&self) -> Result<(), TerminalError> {
+    pub fn stop(&self, id: u32) -> Result<(), TerminalError> {
+        self.stop_matching(Some(id))
+    }
+
+    pub fn stop_for_shutdown(&self) -> Result<(), TerminalError> {
+        self.stop_matching(None)
+    }
+
+    fn stop_matching(&self, id: Option<u32>) -> Result<(), TerminalError> {
         self.access(|session| {
+            if id.is_some() && session.as_ref().map(|running| running.id) != id {
+                return Err(error("notRunning", "Terminal session is unavailable"));
+            }
             if let Some(running) = session.as_mut() {
                 running.pty.stop().map_err(|e| error("stopFailed", e))?;
                 *session = None;
+                self.0.changed.notify_waiters();
             }
             Ok(())
         })
@@ -372,6 +398,37 @@ mod tests {
     }
 
     #[test]
+    fn stale_operations_do_not_touch_the_replacement_session() {
+        let session = Session::default();
+        let (program, args): (&str, &[&str]) = if cfg!(windows) {
+            (
+                "powershell.exe",
+                &["-NoProfile", "-Command", "Start-Sleep -Seconds 60"],
+            )
+        } else {
+            ("/bin/sh", &["-c", "sleep 60"])
+        };
+        let launch = || request(program, args, &std::env::temp_dir());
+        let previous = session.start(launch()).unwrap();
+        session.stop(previous).unwrap();
+        let current = session.start(launch()).unwrap();
+
+        assert_ne!(previous, current);
+        assert_eq!(
+            session.write(previous, "stale").unwrap_err().code,
+            "notRunning"
+        );
+        assert_eq!(
+            session.resize(previous, 100, 20).unwrap_err().code,
+            "notRunning"
+        );
+        assert_eq!(session.stop(previous).unwrap_err().code, "notRunning");
+        assert_eq!(session.current_id().unwrap(), Some(current));
+        session.resize(current, 101, 31).unwrap();
+        session.stop(current).unwrap();
+    }
+
+    #[test]
     fn interactive_shell_round_trips_input_and_exit() {
         let directory =
             std::env::temp_dir().join(format!("agentic pty fixture {}", std::process::id()));
@@ -390,9 +447,9 @@ mod tests {
                 "printf 'first-%s\\n' marker\nprintf 'second-%s\\n' marker\npwd\nstty size\nexit 17\n",
             )
         };
-        session.start(request(program, &args, &directory)).unwrap();
-        session.resize(101, 31).unwrap();
-        session.write(commands).unwrap();
+        let id = session.start(request(program, &args, &directory)).unwrap();
+        session.resize(id, 101, 31).unwrap();
+        session.write(id, commands).unwrap();
         let (output, exit) = poll_until_exit(&session);
         std::fs::remove_dir(&directory).unwrap();
         assert_eq!(exit, 17, "{output:?}");
@@ -424,7 +481,9 @@ mod tests {
                 &directory,
             ))
             .unwrap();
-        session.write("continue\r\n").unwrap();
+        session
+            .write(session.current_id().unwrap().unwrap(), "continue\r\n")
+            .unwrap();
         let (output, exit) = poll_until_exit(&session);
         std::fs::remove_file(script).unwrap();
         std::fs::remove_dir(directory).unwrap();
@@ -491,7 +550,9 @@ mod tests {
         session
             .start(request(program, &args, &std::env::temp_dir()))
             .unwrap();
-        session.write(commands).unwrap();
+        session
+            .write(session.current_id().unwrap().unwrap(), commands)
+            .unwrap();
         let deadline = Instant::now() + Duration::from_secs(15);
         let mut output = Vec::new();
         let pids = loop {
@@ -515,7 +576,9 @@ mod tests {
         };
         assert!(pids.iter().all(|pid| process_alive(*pid)));
         if explicit_stop {
-            session.stop().unwrap();
+            session
+                .stop(session.current_id().unwrap().unwrap())
+                .unwrap();
         }
         drop(session);
         let deadline = Instant::now() + Duration::from_secs(10);

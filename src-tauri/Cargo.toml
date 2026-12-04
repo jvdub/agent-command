@@ -16,7 +16,7 @@ specta = { version = "=2.0.0-rc.26", features = ["derive", "function"] }
 specta-typescript = "=0.0.13"
 tauri = { version = "2", features = [] }
 tauri-specta = { version = "=2.0.0-rc.26", features = ["typescript"] }
-tokio = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["sync", "time"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Threading"] }

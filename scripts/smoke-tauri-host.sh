@@ -37,17 +37,21 @@ trap 'exit 143' TERM
 setsid dbus-run-session -- xvfb-run --auto-servernum "${command[@]}" &
 app_session=$!
 deadline=$((SECONDS + timeout))
-while ! cmp -s <(printf 'ready\n') "$profile/webview-ready"; do
+marker=webview-ready
+if [[ ${AGENTIC_COMMAND_TERMINAL_STREAM_SMOKE:-} == 1 ]]; then
+  marker=terminal-stream-ready
+fi
+while ! cmp -s <(printf 'ready\n') "$profile/$marker"; do
   if ! kill -0 "$app_session" 2>/dev/null; then
     status=0
     wait "$app_session" || status=$?
-    printf 'Tauri exited with code %s before reporting native health\n' "$status" >&2
+    printf 'Tauri exited with code %s before writing %s\n' "$status" "$marker" >&2
     exit 1
   fi
   if ((SECONDS >= deadline)); then
-    printf 'Terminal WebView did not report native health\n' >&2
+    printf 'Terminal WebView did not write %s\n' "$marker" >&2
     exit 1
   fi
   sleep 0.2
 done
-printf 'Terminal WebView reached native health in the isolated profile\n'
+printf 'Terminal WebView wrote %s in the isolated profile\n' "$marker"

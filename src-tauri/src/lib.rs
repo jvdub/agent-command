@@ -28,7 +28,11 @@ pub fn run() {
             if session.begin_shutdown() {
                 let handle = handle.clone();
                 tauri::async_runtime::spawn_blocking(move || {
-                    handle.exit(if session.stop().is_ok() { 0 } else { 1 });
+                    handle.exit(if session.stop_for_shutdown().is_ok() {
+                        0
+                    } else {
+                        1
+                    });
                 });
             }
         }

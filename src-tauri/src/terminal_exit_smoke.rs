@@ -19,7 +19,7 @@ pub fn start(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(error) = exercise(&app, directory.clone()) {
-            let _ = app.state::<Session>().stop();
+            let _ = app.state::<Session>().stop_for_shutdown();
             let _ = std::fs::write(directory.join("terminal-exit-error"), &error);
             eprintln!("Native terminal exit smoke failed: {error}");
             app.exit(1);

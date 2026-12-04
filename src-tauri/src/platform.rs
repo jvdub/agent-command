@@ -5,6 +5,8 @@ use tauri::{Manager, WebviewWindowBuilder};
 
 pub struct Profile {
     smoke_directory: Option<PathBuf>,
+    #[cfg(feature = "native-smoke")]
+    streaming_smoke: bool,
 }
 
 pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
@@ -48,6 +50,9 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
         }
         allowed
     });
+    #[cfg(feature = "native-smoke")]
+    let streaming_smoke = smoke_directory.is_some()
+        && std::env::var_os("AGENTIC_COMMAND_TERMINAL_STREAM_SMOKE").is_some();
     if let Some(directory) = &smoke_directory {
         builder = builder
             .data_directory(directory.join("webview"))
@@ -68,7 +73,17 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
                 })();
             "#);
     }
-    app.manage(Profile { smoke_directory });
+    #[cfg(feature = "native-smoke")]
+    if streaming_smoke {
+        builder = builder.initialization_script(include_str!(
+            "../../scripts/linux-terminal-stream-fixture.js"
+        ));
+    }
+    app.manage(Profile {
+        smoke_directory,
+        #[cfg(feature = "native-smoke")]
+        streaming_smoke,
+    });
     builder.build()?;
     Ok(())
 }
@@ -86,6 +101,11 @@ pub fn health(
 ) -> Result<Health, &'static str> {
     if let Some(directory) = &profile.smoke_directory {
         if let Some(diagnostic) = diagnostic {
+            #[cfg(feature = "native-smoke")]
+            if profile.streaming_smoke && diagnostic == "terminal-stream-ready" {
+                fs::write(directory.join("terminal-stream-ready"), "ready\n")
+                    .map_err(|_| "Could not write the terminal stream smoke result")?;
+            }
             eprintln!("[host smoke] WebView diagnostic {diagnostic:?}");
             return Ok(Health { ready: false });
         }
@@ -127,19 +147,24 @@ pub async fn terminal_start(
 #[specta::specta]
 pub async fn terminal_input(
     session: tauri::State<'_, Session>,
+    session_id: u32,
     input: String,
 ) -> Result<(), TerminalError> {
-    terminal_task(&session, move |session| session.write(&input)).await
+    terminal_task(&session, move |session| session.write(session_id, &input)).await
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn terminal_resize(
     session: tauri::State<'_, Session>,
+    session_id: u32,
     cols: u16,
     rows: u16,
 ) -> Result<(), TerminalError> {
-    terminal_task(&session, move |session| session.resize(cols, rows)).await
+    terminal_task(&session, move |session| {
+        session.resize(session_id, cols, rows)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -168,6 +193,8 @@ pub async fn terminal_read(
     let read = terminal_task(&session, move |session| session.begin_read(session_id)).await?;
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(1);
     loop {
+        // Register before taking a snapshot so writes racing this invocation wake it.
+        let changed = session.changed().notified();
         let frame = terminal_task(&session, move |session| {
             session.snapshot(session_id, cursor)
         })
@@ -182,14 +209,17 @@ pub async fn terminal_read(
         {
             return output.send(frame).map_err(|e| error("streamClosed", e));
         }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        let _ = tokio::time::timeout_at(deadline, changed).await;
     }
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn terminal_stop(session: tauri::State<'_, Session>) -> Result<(), TerminalError> {
-    terminal_task(&session, Session::stop).await
+pub async fn terminal_stop(
+    session: tauri::State<'_, Session>,
+    session_id: u32,
+) -> Result<(), TerminalError> {
+    terminal_task(&session, move |session| session.stop(session_id)).await
 }
 
 async fn terminal_task<T: Send + 'static>(

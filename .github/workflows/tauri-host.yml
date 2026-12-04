@@ -36,7 +36,11 @@ jobs:
         shell: pwsh
         run: ./scripts/smoke-tauri-host.ps1 -Binary ./src-tauri/target/release/agentic-command.exe
       - if: runner.os == 'Linux'
+        env:
+          AGENTIC_COMMAND_TERMINAL_STREAM_SMOKE: '1'
         run: bash scripts/smoke-tauri-host.sh --binary ./src-tauri/target/release/agentic-command
+      - if: runner.os == 'Windows'
+        run: node scripts/smoke-tauri-terminal-stream.mjs
       - if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/smoke-tauri-terminal-exit.ps1 -Binary ./src-tauri/target/release/agentic-command.exe

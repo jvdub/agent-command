@@ -14,12 +14,12 @@ export function getNativeHealth() {
 export const nativeTerminal = {
   defaults: () => unwrap(commands.terminalDefaults()),
   start: (request: LaunchRequest) => unwrap(commands.terminalStart(request)),
-  write: (input: string) => unwrap(commands.terminalInput(input)),
-  resize: (cols: number, rows: number) => unwrap(commands.terminalResize(cols, rows)),
+  write: (sessionId: number, input: string) => unwrap(commands.terminalInput(sessionId, input)),
+  resize: (sessionId: number, cols: number, rows: number) => unwrap(commands.terminalResize(sessionId, cols, rows)),
   current: () => unwrap(commands.terminalCurrent()),
   read: (sessionId: number, cursor: string) => new Promise<Snapshot_Deserialize>((resolve, reject) => {
     const output = new Channel<Snapshot_Deserialize>(resolve);
     void unwrap(commands.terminalRead(sessionId, cursor, output)).catch(reject);
   }),
-  stop: () => unwrap(commands.terminalStop()),
+  stop: (sessionId: number) => unwrap(commands.terminalStop(sessionId)),
 };
