@@ -1,7 +1,7 @@
 import { _electron as electron, chromium } from "@playwright/test";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { arch, cpus, platform, release, tmpdir, version } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -55,15 +55,19 @@ async function terminate({ child, exited }) {
 }
 
 function playwrightView(page, pid, close) {
-  const textarea = page.locator("#terminal .xterm-helper-textarea:visible");
+  const textarea = page.locator("#terminal .xterm-helper-textarea");
+  const errors = [];
+  page.on("pageerror", (error) => {
+    if (errors.length < 10) errors.push(error.message);
+  });
   return {
-    pid, close,
+    pid, close, errors,
     evaluate: (script, args) => page.evaluate(script, args),
     type: async (text) => {
-      await textarea.focus();
+      await textarea.focus({ timeout: 5_000 });
       await page.keyboard.insertText(text);
     },
-    enter: () => textarea.press("Enter"),
+    enter: () => page.keyboard.press("Enter"),
   };
 }
 
@@ -71,7 +75,7 @@ async function openElectron(profile) {
   const env = { ...process.env, APPDATA: profile, LOCALAPPDATA: profile };
   delete env.ELECTRON_RUN_AS_NODE;
   const args = [`--user-data-dir=${profile}`, root];
-  if (process.env.CI && !windows) args.unshift("--no-sandbox");
+  if (process.env.CI) args.unshift("--disable-gpu", "--no-sandbox");
   const app = await electron.launch({ args, cwd: root, env });
   try {
     const page = await app.firstWindow();
@@ -206,7 +210,19 @@ async function startTerminal(view, engine) {
     button,
   ));
   if (engine === "Electron") {
-    await view.evaluate(() => document.querySelector("#new-session-button").click());
+    await view.evaluate(() => {
+      const region = document.querySelector("#toast-region");
+      window.benchmarkNotices = [];
+      if (region) {
+        new MutationObserver(() => {
+          for (const toast of region.querySelectorAll(".toast")) {
+            const notice = toast.textContent.trim();
+            if (notice && !window.benchmarkNotices.includes(notice)) window.benchmarkNotices.push(notice);
+          }
+        }).observe(region, { childList: true, subtree: true });
+      }
+      document.querySelector("#new-session-button").click();
+    });
   }
   await view.evaluate(({ engine, executable, root, fixture }) => {
     const values = engine === "Electron"
@@ -226,6 +242,20 @@ function screenHas(view, text) {
     (marker) => document.querySelector("#terminal .xterm-rows")?.textContent?.includes(marker) ?? false,
     text,
   );
+}
+
+async function reportFailure(engine, view, profile) {
+  const state = await view?.evaluate(() => ({
+    notices: window.benchmarkNotices?.slice(-8),
+    commandReadiness: document.querySelector("#command-readiness")?.textContent?.trim(),
+    nativeStatus: document.querySelector("#native-status")?.textContent?.trim(),
+    terminalRows: document.querySelector("#terminal .xterm-rows")?.textContent?.slice(-1000),
+  })).catch(() => null);
+  console.error(`${engine} benchmark state: ${JSON.stringify({ ...state, rendererErrors: view?.errors })}`);
+  if (engine === "Electron") {
+    const diagnostics = await readFile(join(profile, "agentic-command.log"), "utf8").catch(() => "");
+    if (diagnostics) console.error(diagnostics.trimEnd().split("\n").slice(-12).join("\n"));
+  }
 }
 
 async function measure(engine) {
@@ -258,6 +288,9 @@ async function measure(engine) {
     await view.enter();
     await poll("fixture shutdown", () => screenHas(view, "BENCH-QUIT>"));
     return { coldPromptMs, idleMiB, sustainedMiB, loadedEchoMs };
+  } catch (error) {
+    await reportFailure(engine, view, profile);
+    throw error;
   } finally {
     try { await view?.close(); } finally {
       await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

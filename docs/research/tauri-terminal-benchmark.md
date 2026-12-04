@@ -41,11 +41,11 @@ The process tree includes the application, attached WebView descendants, and the
 
 ## Results and decision
 
-One local Windows trial verified the harness with Windows 11 Pro 10.0.26300 x64, an Intel Core i9-11950H, and Node v24.13.0. Electron ran from source and Tauri ran as a standalone release binary.
+Three local Windows trials verified the initial harness with Windows 11 Pro 10.0.26300 x64, an Intel Core i9-11950H, and Node v24.13.0. Electron ran from source and Tauri ran as a standalone release binary. These pilot medians predate the fixture's explicit loaded acknowledgement.
 
 | Application | Cold prompt | Idle working set | Sustained working set | Loaded echo |
 | --- | ---: | ---: | ---: | ---: |
-| Electron | 835.7 ms | 531.1 MiB | 551.6 MiB | 37.9 ms |
-| Tauri | 937.7 ms | 436.1 MiB | 465.5 MiB | 52.2 ms |
+| Electron | 759.0 ms | 529.6 MiB | 550.0 MiB | 45.6 ms |
+| Tauri | 722.6 ms | 427.0 MiB | 461.5 MiB | 38.6 ms |
 
 Record the native Windows and native Ubuntu workflow URLs, OS metadata, sample medians, and any failures here. Evaluate these results alongside the M1.2 and M1.3 lifecycle checks before closing milestone 1.
