@@ -2,3 +2,5 @@ node_modules/
 npm-debug.log*
 test-results/
 playwright-report/
+dist-tauri/
+src-tauri/target/

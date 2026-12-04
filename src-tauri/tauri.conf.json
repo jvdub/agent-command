@@ -1,0 +1,20 @@
+{
+  "productName": "Agentic Command",
+  "version": "0.1.0",
+  "identifier": "com.jvdub.agentic-command.tauri",
+  "build": {
+    "beforeDevCommand": "npm run tauri:frontend:dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run tauri:frontend:build",
+    "frontendDist": "../dist-tauri"
+  },
+  "app": {
+    "windows": [{ "title": "Agentic Command", "width": 1100, "height": 760, "create": false }],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:",
+      "devCsp": "default-src 'self'; connect-src ipc: http://ipc.localhost ws://127.0.0.1:1420; style-src 'self' 'unsafe-inline'; img-src 'self' data:",
+      "capabilities": ["main"]
+    }
+  },
+  "bundle": { "active": false }
+}

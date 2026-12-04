@@ -16,6 +16,10 @@
   },
   "main": "src/main.js",
   "scripts": {
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build --no-bundle",
+    "tauri:frontend:dev": "vite",
+    "tauri:frontend:build": "tsc -p tsconfig.tauri.json && vite build",
     "start": "electron .",
     "dev": "electron .",
     "prepare:renderer-assets": "node scripts/sync-renderer-assets.mjs",
@@ -28,6 +32,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-search": "^0.16.0",
     "@xterm/addon-web-links": "^0.12.0",
@@ -38,11 +43,14 @@
   "devDependencies": {
     "@babel/preset-env": "^7.29.5",
     "@playwright/test": "^1.60.0",
+    "@tauri-apps/cli": "^2.13.0",
     "babel-jest": "^30.4.1",
     "canvas": "^3.2.3",
     "electron": "^41.5.0",
     "jest": "^30.4.2",
     "jest-environment-jsdom": "^30.4.1",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
     "xterm": "^5.3.0"
   },
   "overrides": {

@@ -1,0 +1,9 @@
+.terminal-panel {
+  height: 100vh;
+  padding: 12px;
+}
+
+#terminal {
+  flex: 1;
+  min-height: 0;
+}

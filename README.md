@@ -1,5 +1,11 @@
 # Agentic Command
 
+## Tauri development preview
+
+Install Node.js 22, stable Rust, and the [Tauri 2 system prerequisites](https://v2.tauri.app/start/prerequisites/) for native Windows or Linux. Install the preview dependencies with `npm ci --ignore-scripts` and run `npm run tauri:dev`. The preview uses the existing xterm settings and styles in a standalone terminal pane and reports native host health in its header. Shell launch and the surrounding workspace views arrive in subsequent stories.
+
+Run `npm run tauri:build` for a standalone binary under `src-tauri/target/release`. To smoke-test it without the development server, pass the binary path to `pwsh -File scripts/smoke-tauri-host.ps1 -Binary <path>` from a desktop session. Use `pwsh -File scripts/smoke-tauri-host.ps1 -Dev` to exercise the development command. On headless Linux, prefix either smoke command with `xvfb-run --auto-servernum`. The smoke test uses a unique temporary application profile.
+
 Desktop wrapper for interactive agent CLIs running inside a real pseudo-terminal.
 
 ## Platform support
