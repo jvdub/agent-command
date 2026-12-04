@@ -7,3 +7,20 @@
   flex: 1;
   min-height: 0;
 }
+
+#terminal-launch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  padding-block: 8px;
+}
+
+#terminal-launch label {
+  display: grid;
+  gap: 4px;
+}
+
+#terminal-launch label:has(#terminal-directory) {
+  flex: 1 1 240px;
+}

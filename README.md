@@ -2,9 +2,11 @@
 
 ## Tauri development preview
 
-Install Node.js 22, stable Rust, and the [Tauri 2 system prerequisites](https://v2.tauri.app/start/prerequisites/) for native Windows or Linux. Install the preview dependencies with `npm ci --ignore-scripts` and run `npm run tauri:dev`. The preview uses the existing xterm settings and styles in a standalone terminal pane and reports native host health in its header. Shell launch and the surrounding workspace views arrive in subsequent stories.
+Install Node.js 22, stable Rust, and the [Tauri 2 system prerequisites](https://v2.tauri.app/start/prerequisites/) for native Windows or Linux. Install the preview dependencies with `npm ci --ignore-scripts` and run `npm run tauri:dev`. The standalone terminal pane launches one shell with its own working directory. Enter launch arguments as a JSON array of strings. On Linux, process cleanup requires a kernel with pidfd support and covers processes in the terminal's OS session. On Windows, the shell starts inside a Job Object that also owns its descendants.
 
-Run `npm run tauri:build` for a standalone binary under `src-tauri/target/release`. To smoke-test it without the development server, pass the binary path to `pwsh -File scripts/smoke-tauri-host.ps1 -Binary <path>` from a desktop session. Use `pwsh -File scripts/smoke-tauri-host.ps1 -Dev` to exercise the development command. On headless Linux, prefix either smoke command with `xvfb-run --auto-servernum`. The smoke test uses a unique temporary application profile.
+Run `npm run tauri:build` for a standalone binary under `src-tauri/target/release`. On Windows, use `pwsh -File scripts/smoke-tauri-host.ps1 -Binary <path>` for the standalone smoke test and `pwsh -File scripts/smoke-tauri-host.ps1 -Dev` for development mode. On Linux, use `bash scripts/smoke-tauri-host.sh --binary <path>` and `bash scripts/smoke-tauri-host.sh --dev`. The Linux harness starts its own D-Bus session and Xvfb display. Both harnesses use a unique temporary application profile.
+
+Run the native PTY tests with `cargo test --release --locked --manifest-path src-tauri/Cargo.toml --lib`. For a packaged app window-close check, build with `npm run tauri:build -- --features native-smoke` and pass the binary to `pwsh -File scripts/smoke-tauri-terminal-exit.ps1 -Binary <path>`. On headless Linux, run that script under Xvfb as well.
 
 Desktop wrapper for interactive agent CLIs running inside a real pseudo-terminal.
 

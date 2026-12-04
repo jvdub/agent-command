@@ -1,3 +1,4 @@
+use crate::features::sessions::{LaunchRequest, Session, Snapshot, TerminalError};
 use serde::Serialize;
 use std::{error::Error, fs, io, path::PathBuf};
 use tauri::{Manager, WebviewWindowBuilder};
@@ -92,4 +93,66 @@ pub fn health(
             .map_err(|_| "Could not write the smoke result")?;
     }
     Ok(Health { ready: true })
+}
+
+#[derive(Serialize)]
+pub struct TerminalDefaults {
+    program: String,
+    directory: PathBuf,
+}
+
+#[tauri::command]
+pub fn terminal_defaults(app: tauri::AppHandle) -> Result<TerminalDefaults, String> {
+    let program = if cfg!(windows) {
+        "powershell.exe".into()
+    } else {
+        std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into())
+    };
+    let directory = app.path().home_dir().map_err(|e| e.to_string())?;
+    Ok(TerminalDefaults { program, directory })
+}
+
+#[tauri::command]
+pub async fn terminal_start(
+    session: tauri::State<'_, Session>,
+    request: LaunchRequest,
+) -> Result<(), TerminalError> {
+    terminal_task(session, move |session| session.start(request)).await
+}
+
+#[tauri::command]
+pub async fn terminal_input(
+    session: tauri::State<'_, Session>,
+    input: String,
+) -> Result<(), TerminalError> {
+    terminal_task(session, move |session| session.write(&input)).await
+}
+
+#[tauri::command]
+pub async fn terminal_resize(
+    session: tauri::State<'_, Session>,
+    cols: u16,
+    rows: u16,
+) -> Result<(), TerminalError> {
+    terminal_task(session, move |session| session.resize(cols, rows)).await
+}
+
+#[tauri::command]
+pub async fn terminal_poll(session: tauri::State<'_, Session>) -> Result<Snapshot, TerminalError> {
+    terminal_task(session, Session::poll).await
+}
+
+#[tauri::command]
+pub async fn terminal_stop(session: tauri::State<'_, Session>) -> Result<(), TerminalError> {
+    terminal_task(session, Session::stop).await
+}
+
+async fn terminal_task<T: Send + 'static>(
+    session: tauri::State<'_, Session>,
+    task: impl FnOnce(&Session) -> Result<T, TerminalError> + Send + 'static,
+) -> Result<T, TerminalError> {
+    let session = session.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || task(&session))
+        .await
+        .map_err(|error| crate::features::sessions::error("nativeTaskFailed", error))?
 }
