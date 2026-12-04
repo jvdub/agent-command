@@ -160,7 +160,8 @@ async function openWebKit(profile) {
     };
     return {
       pid: app.pid, close, evaluate, type: send,
-      enter: () => send("\uE007"),
+      // WebKit maps WebDriver Return to the primary Enter key used by xterm.
+      enter: () => send("\uE006"),
     };
   } catch (error) {
     await close();
