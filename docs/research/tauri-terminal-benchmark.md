@@ -63,4 +63,4 @@ The hosted Windows run timed out waiting for the Electron prompt. Electron logge
 
 ### Decision
 
-The Tauri terminal slice used less memory on both hosts. Its median time to the prompt was higher on both, and loaded echo latency varied by platform. Continue building on the terminal slice once the native lifecycle and streaming gates pass. Recheck startup and memory with comparable feature coverage and installed builds during M5.2.
+The Tauri terminal slice used less memory on both hosts. Its median time to the prompt was higher on both, and loaded echo latency varied by platform. Continue with the sessions milestone. The native host jobs passed development and standalone launch, PTY lifecycle, streamed output, and window-close cleanup on Windows and Ubuntu at the measured revision. The physical Windows WebView2 smoke also verified resize during sustained output, ordered replay after reload, and recovery after overflowing the replay buffer. Recheck startup and memory with comparable feature coverage and installed builds during M5.2. [Native host verification](https://github.com/jvdub/agent-command/actions/runs/47364637666)
