@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# == 1 && $1 == --dev ]]; then
+  command=(npm run tauri:dev)
+  timeout=720
+elif [[ $# == 2 && $1 == --binary ]]; then
+  command=("$(realpath -- "$2")")
+  timeout=30
+else
+  printf 'Usage: %s --dev | --binary PATH\n' "$0" >&2
+  exit 2
+fi
+
+profile=$(mktemp -d "${TMPDIR:-/tmp}/agentic tauri.XXXXXXXXXX")
+export AGENTIC_COMMAND_SMOKE_PROFILE="$profile"
+app_session=
+cleanup() {
+  if [[ -n $app_session ]]; then
+    kill -TERM -- "-$app_session" 2>/dev/null || true
+    for _ in {1..10}; do
+      if ! kill -0 -- "-$app_session" 2>/dev/null; then
+        break
+      fi
+      sleep 0.2
+    done
+    kill -KILL -- "-$app_session" 2>/dev/null || true
+    wait "$app_session" 2>/dev/null || true
+  fi
+  rm -rf -- "$profile"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# Give Xvfb, the D-Bus session, and the app one process group to clean up.
+setsid dbus-run-session -- xvfb-run --auto-servernum "${command[@]}" &
+app_session=$!
+deadline=$((SECONDS + timeout))
+while ! cmp -s <(printf 'ready\n') "$profile/webview-ready"; do
+  if ! kill -0 "$app_session" 2>/dev/null; then
+    status=0
+    wait "$app_session" || status=$?
+    printf 'Tauri exited with code %s before reporting native health\n' "$status" >&2
+    exit 1
+  fi
+  if ((SECONDS >= deadline)); then
+    printf 'Terminal WebView did not report native health\n' >&2
+    exit 1
+  fi
+  sleep 0.2
+done
+printf 'Terminal WebView reached native health in the isolated profile\n'
