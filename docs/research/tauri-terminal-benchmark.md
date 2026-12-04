@@ -41,11 +41,26 @@ The process tree includes the application, attached WebView descendants, and the
 
 ## Results and decision
 
-Three local Windows trials verified the initial harness with Windows 11 Pro 10.0.26300 x64, an Intel Core i9-11950H, and Node v24.13.0. Electron ran from source and Tauri ran as a standalone release binary. These pilot medians predate the fixture's explicit loaded acknowledgement.
+### Native Ubuntu
+
+The Ubuntu 24.04 x64 runner completed three paired trials at `3aed9d2` with kernel `7.0.0-1018-aws`, an Intel Xeon 6975P-C, and Node v22.23.5. Electron ran from source and Tauri ran as a standalone release binary. Run the Linux command above with `CI=true` to reproduce the runner launch flags. The raw samples are in the [native Ubuntu benchmark job](https://github.com/jvdub/agent-command/actions/runs/47363655192/job/145147550417).
+
+| Application | Cold prompt | Idle RSS | Sustained RSS | Loaded echo |
+| --- | ---: | ---: | ---: | ---: |
+| Electron | 456.6 ms | 703.0 MiB | 719.9 MiB | 30.4 ms |
+| Tauri | 935.0 ms | 603.5 MiB | 618.7 MiB | 39.1 ms |
+
+### Native Windows
+
+A physical Windows 11 Pro 10.0.26300 x64 machine completed three paired trials at `fa78d38` with an Intel Core i9-11950H and Node v24.13.0. Electron ran from source and Tauri ran as a freshly built standalone release binary. From that checkout, run `npm run tauri:build` followed by `node scripts/benchmark-desktop-terminal.mjs src-tauri/target/release/agentic-command.exe 3`.
 
 | Application | Cold prompt | Idle working set | Sustained working set | Loaded echo |
 | --- | ---: | ---: | ---: | ---: |
-| Electron | 759.0 ms | 529.6 MiB | 550.0 MiB | 45.6 ms |
-| Tauri | 722.6 ms | 427.0 MiB | 461.5 MiB | 38.6 ms |
+| Electron | 1434.9 ms | 526.1 MiB | 549.4 MiB | 49.4 ms |
+| Tauri | 1569.0 ms | 433.9 MiB | 461.9 MiB | 36.4 ms |
 
-Record the native Windows and native Ubuntu workflow URLs, OS metadata, sample medians, and any failures here. Evaluate these results alongside the M1.2 and M1.3 lifecycle checks before closing milestone 1.
+The hosted Windows run timed out waiting for the Electron prompt. Electron logged that the session started with a valid executable and working directory, but xterm showed no fixture output. The failure occurred before the runner measured Tauri. [Hosted Windows benchmark job](https://github.com/jvdub/agent-command/actions/runs/47363655192/job/145147549934)
+
+### Decision
+
+The Tauri terminal slice used less memory on both hosts. Its median time to the prompt was higher on both, and loaded echo latency varied by platform. Continue building on the terminal slice once the native lifecycle and streaming gates pass. Recheck startup and memory with comparable feature coverage and installed builds during M5.2.
