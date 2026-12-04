@@ -42,6 +42,10 @@ if [[ ${AGENTIC_COMMAND_TERMINAL_STREAM_SMOKE:-} == 1 ]]; then
   marker=terminal-stream-ready
 fi
 while ! cmp -s <(printf 'ready\n') "$profile/$marker"; do
+  if [[ $marker == terminal-stream-ready && -s "$profile/terminal-stream-error" ]]; then
+    cat "$profile/terminal-stream-error" >&2
+    exit 1
+  fi
   if ! kill -0 "$app_session" 2>/dev/null; then
     status=0
     wait "$app_session" || status=$?

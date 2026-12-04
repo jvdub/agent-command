@@ -34,13 +34,11 @@ jobs:
       - run: git diff --exit-code -- src/tauri-renderer/generated/bindings.ts
       - if: runner.os == 'Windows'
         shell: pwsh
-        run: ./scripts/smoke-tauri-host.ps1 -Binary ./src-tauri/target/release/agentic-command.exe
+        run: ./scripts/smoke-tauri-host.ps1 -Binary ./src-tauri/target/release/agentic-command.exe -Stream
       - if: runner.os == 'Linux'
         env:
           AGENTIC_COMMAND_TERMINAL_STREAM_SMOKE: '1'
         run: bash scripts/smoke-tauri-host.sh --binary ./src-tauri/target/release/agentic-command
-      - if: runner.os == 'Windows'
-        run: node scripts/smoke-tauri-terminal-stream.mjs
       - if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/smoke-tauri-terminal-exit.ps1 -Binary ./src-tauri/target/release/agentic-command.exe

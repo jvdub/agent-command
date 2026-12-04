@@ -52,7 +52,7 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     });
     #[cfg(feature = "native-smoke")]
     let streaming_smoke = smoke_directory.is_some()
-        && std::env::var_os("AGENTIC_COMMAND_TERMINAL_STREAM_SMOKE").is_some();
+        && std::env::var("AGENTIC_COMMAND_TERMINAL_STREAM_SMOKE").is_ok_and(|value| value == "1");
     if let Some(directory) = &smoke_directory {
         builder = builder
             .data_directory(directory.join("webview"))
@@ -75,9 +75,8 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     }
     #[cfg(feature = "native-smoke")]
     if streaming_smoke {
-        builder = builder.initialization_script(include_str!(
-            "../../scripts/linux-terminal-stream-fixture.js"
-        ));
+        builder =
+            builder.initialization_script(include_str!("../../scripts/terminal-stream-fixture.js"));
     }
     app.manage(Profile {
         smoke_directory,
@@ -102,9 +101,14 @@ pub fn health(
     if let Some(directory) = &profile.smoke_directory {
         if let Some(diagnostic) = diagnostic {
             #[cfg(feature = "native-smoke")]
-            if profile.streaming_smoke && diagnostic == "terminal-stream-ready" {
-                fs::write(directory.join("terminal-stream-ready"), "ready\n")
-                    .map_err(|_| "Could not write the terminal stream smoke result")?;
+            if profile.streaming_smoke {
+                if diagnostic == "terminal-stream-ready" {
+                    fs::write(directory.join("terminal-stream-ready"), "ready\n")
+                        .map_err(|_| "Could not write the terminal stream smoke result")?;
+                } else if let Some(failure) = diagnostic.strip_prefix("terminal-stream-error: ") {
+                    fs::write(directory.join("terminal-stream-error"), failure)
+                        .map_err(|_| "Could not write the terminal stream smoke error")?;
+                }
             }
             eprintln!("[host smoke] WebView diagnostic {diagnostic:?}");
             return Ok(Health { ready: false });

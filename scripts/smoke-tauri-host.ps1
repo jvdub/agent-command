@@ -1,13 +1,16 @@
 [CmdletBinding(DefaultParameterSetName = 'Binary')]
 param(
     [Parameter(Mandatory, ParameterSetName = 'Binary')][string]$Binary,
+    [Parameter(ParameterSetName = 'Binary')][switch]$Stream,
     [Parameter(Mandatory, ParameterSetName = 'Dev')][switch]$Dev
 )
 
 $ErrorActionPreference = 'Stop'
 $profile = Join-Path ([IO.Path]::GetTempPath()) "agentic tauri $([guid]::NewGuid())"
 $previousProfile = $env:AGENTIC_COMMAND_SMOKE_PROFILE
+$previousStream = $env:AGENTIC_COMMAND_TERMINAL_STREAM_SMOKE
 $env:AGENTIC_COMMAND_SMOKE_PROFILE = $profile
+$env:AGENTIC_COMMAND_TERMINAL_STREAM_SMOKE = if ($Stream) { '1' } else { $null }
 $process = $null
 $startOptions = @{ PassThru = $true }
 if ($IsWindows) { $startOptions.WindowStyle = 'Hidden' }
@@ -21,13 +24,18 @@ try {
         $process = Start-Process -FilePath $app @startOptions
         $deadline = [DateTime]::UtcNow.AddSeconds(30)
     }
-    $marker = Join-Path $profile 'webview-ready'
+    $markerName = if ($Stream) { 'terminal-stream-ready' } else { 'webview-ready' }
+    $marker = Join-Path $profile $markerName
     while ((Get-Content -Raw -LiteralPath $marker -ErrorAction SilentlyContinue) -ne "ready`n") {
-        if ($process.HasExited) { throw "Tauri exited with code $($process.ExitCode)" }
-        if ([DateTime]::UtcNow -ge $deadline) { throw 'Terminal WebView did not report native health' }
+        if ($Stream) {
+            $failure = Get-Content -Raw -LiteralPath (Join-Path $profile 'terminal-stream-error') -ErrorAction SilentlyContinue
+            if ($failure) { throw $failure }
+        }
+        if ($process.HasExited) { throw "Tauri exited with code $($process.ExitCode) before writing $markerName" }
+        if ([DateTime]::UtcNow -ge $deadline) { throw "Terminal WebView did not write $markerName" }
         Start-Sleep -Milliseconds 200
     }
-    Write-Output 'Terminal WebView reached native health in the isolated profile'
+    Write-Output "Terminal WebView wrote $markerName in the isolated profile"
 }
 finally {
     if ($process -and -not $process.HasExited) {
@@ -35,4 +43,5 @@ finally {
         $null = $process.WaitForExit(5000)
     }
     $env:AGENTIC_COMMAND_SMOKE_PROFILE = $previousProfile
+    $env:AGENTIC_COMMAND_TERMINAL_STREAM_SMOKE = $previousStream
 }

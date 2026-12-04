@@ -16,12 +16,23 @@
       const status = document.querySelector("#native-status");
       await waitFor(() => status.textContent === "Desktop host ready", "terminal initialization");
 
-      document.querySelector("#terminal-program").value = "/bin/sh";
-      document.querySelector("#terminal-args").value = JSON.stringify([
-        "-c",
-        "printf 'frame \\360\\237'; sleep 0.1; printf '\\230\\200\\n'; " +
-          "printf '%s\\n' numbered-1 numbered-2 numbered-3; exit 29",
-      ]);
+      const program = document.querySelector("#terminal-program");
+      const windows = program.value === "powershell.exe";
+      if (!windows) program.value = "/bin/sh";
+      const args = windows
+        ? [
+            "-NoProfile",
+            "-Command",
+            "[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); " +
+              "[Console]::WriteLine('frame ' + [char]::ConvertFromUtf32(128512)); " +
+              "1..3 | ForEach-Object { [Console]::WriteLine('numbered-' + $_) }; exit 29",
+          ]
+        : [
+            "-c",
+            "printf 'frame \\360\\237'; sleep 0.1; printf '\\230\\200\\n'; " +
+              "printf '%s\\n' numbered-1 numbered-2 numbered-3; exit 29",
+          ];
+      document.querySelector("#terminal-args").value = JSON.stringify(args);
       document.querySelector("#terminal-start").click();
       await waitFor(() => status.textContent === "Exited with code 29", "shell exit");
       const readRows = () => document.querySelector(".xterm-rows").textContent.replace(/\u00a0/g, " ");
@@ -35,7 +46,7 @@
       }
       await report("terminal-stream-ready");
     } catch (error) {
-      await report(String(error));
+      await report(`terminal-stream-error: ${String(error)}`);
     }
   }, { once: true });
 })();
