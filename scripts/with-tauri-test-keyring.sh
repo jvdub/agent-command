@@ -7,20 +7,31 @@ if [[ $# == 0 ]]; then
 fi
 
 isolated=$(mktemp -d "${TMPDIR:-/tmp}/agentic-keyring.XXXXXXXXXX")
-cleanup() {
-  if mountpoint -q "$isolated/runtime/doc"; then
-    fusermount3 -u "$isolated/runtime/doc" 2>/dev/null || true
-  fi
-  rm -rf -- "$isolated"
-}
-trap cleanup EXIT
+trap 'rm -rf -- "$isolated"' EXIT
 export XDG_DATA_HOME="$isolated/data"
 export XDG_CONFIG_HOME="$isolated/config"
 export XDG_RUNTIME_DIR="$isolated/runtime"
 unset GNOME_KEYRING_CONTROL
 mkdir -m 700 "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_RUNTIME_DIR"
 
-dbus-run-session -- xvfb-run --auto-servernum bash -c '
+# Activate the keyring on the private bus without starting desktop portals.
+mkdir -m 700 "$isolated/services"
+cp /usr/share/dbus-1/services/org.freedesktop.secrets.service "$isolated/services/"
+cat >"$isolated/session.conf" <<'EOF'
+<busconfig>
+  <type>session</type>
+  <listen>unix:tmpdir=/tmp</listen>
+  <auth>EXTERNAL</auth>
+  <servicedir>services</servicedir>
+  <policy context="default">
+    <allow send_destination="*"/>
+    <allow receive_sender="*"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+EOF
+
+dbus-run-session --config-file="$isolated/session.conf" -- xvfb-run --auto-servernum bash -c '
   set -e
   printf "%s" agentic-command-test-keyring | gnome-keyring-daemon --components=secrets --unlock >/dev/null
   gdbus call --session --dest org.freedesktop.secrets \
