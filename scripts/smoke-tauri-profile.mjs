@@ -1,0 +1,72 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
+
+const [, , binary, mode] = process.argv;
+if (!binary || (mode !== undefined && mode !== "--unavailable")) {
+  throw new Error("Usage: node scripts/smoke-tauri-profile.mjs BINARY [--unavailable]");
+}
+
+const unavailable = mode === "--unavailable";
+const profile = await mkdtemp(join(tmpdir(), "agentic profile smoke "));
+const marker = join(profile, "profile-smoke-ready");
+const diagnostics = join(profile, "profile-smoke-error");
+
+async function launch(phase) {
+  await rm(marker, { force: true });
+  await rm(diagnostics, { force: true });
+  const app = spawn(resolve(binary), [], {
+    env: {
+      ...process.env,
+      AGENTIC_COMMAND_SMOKE_PROFILE: profile,
+      AGENTIC_COMMAND_PROFILE_SMOKE: phase,
+      AGENTIC_COMMAND_DISABLE_HISTORY_PROTECTION: unavailable ? "1" : "0",
+    },
+    stdio: "inherit",
+    windowsHide: true,
+  });
+  const closed = once(app, "exit");
+  let closedCode;
+  void closed.then(([code]) => { closedCode = code; }, () => {});
+  const deadline = Date.now() + 35000;
+  try {
+    while (closedCode === undefined) {
+      const failure = await readFile(diagnostics, "utf8").catch(() => "");
+      if (failure) throw new Error(failure);
+      if (Date.now() >= deadline) throw new Error(`Profile smoke did not close after ${phase}`);
+      await Promise.race([closed, wait(50)]);
+    }
+    const ready = await readFile(marker, "utf8").catch(() => "");
+    if (closedCode !== 0 || ready !== "ready\n") {
+      throw new Error(`Profile smoke ${phase} exited with code ${closedCode} before succeeding`);
+    }
+  } finally {
+    if (app.exitCode === null && app.signalCode === null) {
+      app.kill();
+      await closed.catch(() => undefined);
+    }
+  }
+}
+
+try {
+  await launch("write");
+  const json = await readFile(join(profile, "sessions.json"), "utf8");
+  if (json.includes("private-terminal-profile-fixture")) {
+    throw new Error("Private terminal output leaked into the profile");
+  }
+  const document = JSON.parse(json);
+  const alpha = document.sessions.find(({ label }) => label === "Profile alpha");
+  if (document.preferences.selectedSessionId !== alpha?.id || document.preferences.theme !== "dark") {
+    throw new Error("The selected session or theme was not written before shutdown");
+  }
+  if (!alpha || Boolean(alpha.protectedHistory) === unavailable) {
+    throw new Error("Persisted history did not match protection availability");
+  }
+  await launch(unavailable ? "restore-unprotected" : "restore");
+  console.log(`Relaunch restored stopped sessions and preferences with history protection ${unavailable ? "unavailable" : "available"}`);
+} finally {
+  await rm(profile, { recursive: true, force: true, maxRetries: 7, retryDelay: 200 });
+}

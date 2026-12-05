@@ -1,5 +1,5 @@
 import { Channel } from "@tauri-apps/api/core";
-import { commands, type LaunchRequest, type Snapshot_Deserialize } from "./generated/bindings";
+import { commands, type LaunchRequest, type ProfileTheme, type Snapshot_Deserialize } from "./generated/bindings";
 
 async function unwrap<T>(result: Promise<{ status: "ok"; data: T } | { status: "error"; error: unknown }>): Promise<T> {
   const response = await result;
@@ -10,6 +10,13 @@ async function unwrap<T>(result: Promise<{ status: "ok"; data: T } | { status: "
 export function getNativeHealth() {
   return unwrap(commands.health(null));
 }
+
+export const nativeProfile = {
+  preferences: () => unwrap(commands.profileGetPreferences()),
+  select: (sessionId: number | null) => unwrap(commands.profileSetSelected(sessionId)),
+  setTheme: (theme: ProfileTheme) => unwrap(commands.profileSetTheme(theme)),
+  history: (sessionId: number) => unwrap(commands.profileGetHistory(sessionId)),
+};
 
 export const nativeTerminal = {
   defaults: () => unwrap(commands.terminalDefaults()),

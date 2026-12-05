@@ -32,7 +32,9 @@ pub fn run() {
             if session.begin_shutdown() {
                 let handle = handle.clone();
                 tauri::async_runtime::spawn_blocking(move || {
-                    handle.exit(if session.stop_for_shutdown().is_ok() {
+                    let stopped = session.stop_for_shutdown();
+                    let saved = session.persist_profile();
+                    handle.exit(if stopped.is_ok() && saved.is_ok() {
                         0
                     } else {
                         1
@@ -46,6 +48,10 @@ pub fn run() {
 fn ipc() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::new().commands(tauri_specta::collect_commands![
         platform::health,
+        platform::profile_get_preferences,
+        platform::profile_set_selected,
+        platform::profile_set_theme,
+        platform::profile_get_history,
         platform::terminal_defaults,
         platform::terminal_start,
         platform::terminal_open_manual,

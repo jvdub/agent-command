@@ -3,10 +3,16 @@ use portable_pty::PtySize;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use tokio::sync::Notify;
+
+#[path = "session_profile.rs"]
+mod persistence;
+pub use persistence::{ProfilePreferences, ProfileTheme};
+use persistence::{ProfileSnapshot, SavedSession, SessionMetadata, Store};
 
 const OUTPUT_CAPACITY: usize = 256 * 1024;
 const FRAME_SIZE: usize = 16 * 1024;
@@ -19,6 +25,9 @@ struct State {
     records: Mutex<BTreeMap<u32, Record>>,
     shutting_down: AtomicBool,
     next_id: AtomicU32,
+    profile: OnceLock<Mutex<Store>>,
+    preferences: Mutex<ProfilePreferences>,
+    profile_dirty: AtomicBool,
 }
 
 struct Running {
@@ -27,8 +36,45 @@ struct Running {
     read_sequence: u32,
     changed: Arc<Notify>,
     stopped: bool,
-    output: Arc<Mutex<OutputBuffer>>,
+    output: Arc<BufferedOutput>,
     exit_code: Option<u32>,
+}
+
+#[derive(Default)]
+struct BufferedOutput {
+    buffer: Mutex<OutputBuffer>,
+    drained: Condvar,
+}
+
+const PROFILE_RETRY_MIN: Duration = Duration::from_millis(250);
+const PROFILE_RETRY_MAX: Duration = Duration::from_secs(8);
+
+struct ProfileRetry {
+    allowed_at: Instant,
+    delay: Duration,
+}
+
+impl ProfileRetry {
+    fn new(now: Instant) -> Self {
+        Self {
+            allowed_at: now,
+            delay: PROFILE_RETRY_MIN,
+        }
+    }
+
+    fn flush(&mut self, now: Instant, dirty: &AtomicBool, save: impl FnOnce() -> bool) -> bool {
+        if now < self.allowed_at || !dirty.swap(false, Ordering::AcqRel) {
+            return true;
+        }
+        if save() {
+            self.delay = PROFILE_RETRY_MIN;
+            return true;
+        }
+        dirty.store(true, Ordering::Release);
+        self.allowed_at = now + self.delay;
+        self.delay = (self.delay * 2).min(PROFILE_RETRY_MAX);
+        false
+    }
 }
 
 struct Record {
@@ -36,6 +82,8 @@ struct Record {
     owner_id: Option<u32>,
     launch: LaunchRequest,
     running: Option<Running>,
+    restored_history: Vec<u8>,
+    restored_exit_code: Option<u32>,
 }
 
 #[derive(Serialize, specta::Type)]
@@ -68,7 +116,10 @@ impl Record {
             label: self.label.clone(),
             owner_id: self.owner_id,
             is_running: self.running.as_ref().is_some_and(Running::is_running),
-            exit_code: self.running.as_ref().and_then(|running| running.exit_code),
+            exit_code: self
+                .running
+                .as_ref()
+                .map_or(self.restored_exit_code, |running| running.exit_code),
         }
     }
 }
@@ -78,10 +129,11 @@ impl Running {
         !self.stopped && self.exit_code.is_none()
     }
 
-    fn refresh_exit(&mut self) -> Result<(), TerminalError> {
+    fn refresh_exit(&mut self, profile_dirty: &AtomicBool) -> Result<(), TerminalError> {
         if self.is_running() {
             self.exit_code = self.pty.try_exit().map_err(|e| error("waitFailed", e))?;
             if self.exit_code.is_some() {
+                profile_dirty.store(true, Ordering::Release);
                 self.changed.notify_waiters();
             }
         }
@@ -106,14 +158,17 @@ fn close_owned(records: &mut BTreeMap<u32, Record>, owner: u32) -> Result<(), Te
     Ok(())
 }
 
-fn refresh_records(records: &mut BTreeMap<u32, Record>) -> Result<(), TerminalError> {
+fn refresh_records(
+    records: &mut BTreeMap<u32, Record>,
+    profile_dirty: &AtomicBool,
+) -> Result<(), TerminalError> {
     let mut exited = Vec::new();
     let mut first_error = None;
     for (&id, record) in records.iter_mut() {
         let Some(running) = &mut record.running else {
             continue;
         };
-        if let Err(error) = running.refresh_exit() {
+        if let Err(error) = running.refresh_exit(profile_dirty) {
             first_error.get_or_insert(error);
         }
         if record.owner_id.is_none() && !running.is_running() {
@@ -146,7 +201,7 @@ struct OutputBuffer {
     closed: bool,
 }
 
-#[derive(Clone, Deserialize, specta::Type)]
+#[derive(Clone, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LaunchRequest {
     pub(crate) program: String,
@@ -237,17 +292,188 @@ fn terminal_size(cols: u16, rows: u16) -> Result<PtySize, TerminalError> {
 }
 
 impl Session {
+    pub fn open_profile(
+        &self,
+        directory: PathBuf,
+        protection_enabled: bool,
+    ) -> std::io::Result<()> {
+        let mut store = Store::open(directory, protection_enabled)?;
+        let snapshot = store.load()?;
+        let mut restored = BTreeMap::new();
+        for SavedSession { metadata, history } in snapshot.sessions {
+            let id = metadata.id;
+            if id == 0 || id == u32::MAX || restored.contains_key(&id) {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "Invalid stored session ID",
+                ));
+            }
+            restored.insert(
+                id,
+                Record {
+                    label: metadata.label,
+                    owner_id: None,
+                    launch: metadata.launch,
+                    running: None,
+                    restored_history: history,
+                    restored_exit_code: metadata.exit_code,
+                },
+            );
+        }
+        let mut preferences = snapshot.preferences;
+        preferences.selected_session_id = preferences
+            .selected_session_id
+            .filter(|id| restored.contains_key(id));
+        self.0.next_id.store(
+            restored.last_key_value().map_or(0, |(&id, _)| id),
+            Ordering::Release,
+        );
+        *self
+            .0
+            .records
+            .lock()
+            .map_err(|_| std::io::Error::other("Session state unavailable"))? = restored;
+        *self
+            .0
+            .preferences
+            .lock()
+            .map_err(|_| std::io::Error::other("Preferences unavailable"))? = preferences;
+        self.0
+            .profile
+            .set(Mutex::new(store))
+            .map_err(|_| std::io::Error::other("Profile already opened"))
+    }
+
+    pub fn preferences(&self) -> Result<ProfilePreferences, TerminalError> {
+        self.0
+            .preferences
+            .lock()
+            .map(|preferences| *preferences)
+            .map_err(|e| error("profileLock", e))
+    }
+
+    pub fn set_theme(&self, theme: ProfileTheme) -> Result<(), TerminalError> {
+        self.0
+            .preferences
+            .lock()
+            .map_err(|e| error("profileLock", e))?
+            .theme = theme;
+        self.0.profile_dirty.store(true, Ordering::Release);
+        Ok(())
+    }
+
+    pub fn select_for_profile(&self, id: Option<u32>) -> Result<(), TerminalError> {
+        self.access(|records| {
+            let id = id
+                .map(|id| {
+                    records
+                        .get(&id)
+                        .map(|record| record.owner_id.unwrap_or(id))
+                        .ok_or_else(|| error("unknownSession", "Terminal session is unavailable"))
+                })
+                .transpose()?;
+            let mut preferences = self
+                .0
+                .preferences
+                .lock()
+                .map_err(|e| error("profileLock", e))?;
+            if preferences.selected_session_id != id {
+                preferences.selected_session_id = id;
+                self.0.profile_dirty.store(true, Ordering::Release);
+            }
+            Ok(())
+        })
+    }
+
+    pub fn restored_history(&self, id: u32) -> Result<Vec<u8>, TerminalError> {
+        self.access(|records| {
+            records
+                .get(&id)
+                .map(|record| record.restored_history.clone())
+                .ok_or_else(|| error("unknownSession", "Terminal session is unavailable"))
+        })
+    }
+
+    pub fn persist_profile(&self) -> Result<(), TerminalError> {
+        let Some(store) = self.0.profile.get() else {
+            return Ok(());
+        };
+        // Take the write lock before capturing state so an older snapshot cannot overwrite a newer one.
+        let mut store = store.lock().map_err(|e| error("profileLock", e))?;
+        let snapshot = self.access(|records| {
+            let mut remaining = persistence::HISTORY_BUDGET;
+            let mut sessions = Vec::new();
+            for (&id, record) in records
+                .iter()
+                .rev()
+                .filter(|(_, record)| record.owner_id.is_none())
+            {
+                let mut history = match record.running.as_ref() {
+                    Some(running) => {
+                        let buffer = running
+                            .output
+                            .buffer
+                            .lock()
+                            .map_err(|e| error("outputLock", e))?;
+                        let count = remaining.min(buffer.bytes.len());
+                        buffer
+                            .bytes
+                            .iter()
+                            .skip(buffer.bytes.len() - count)
+                            .copied()
+                            .collect()
+                    }
+                    None => record.restored_history
+                        [record.restored_history.len().saturating_sub(remaining)..]
+                        .to_vec(),
+                };
+                let first = history
+                    .iter()
+                    .take_while(|byte| **byte & 0b1100_0000 == 0b1000_0000)
+                    .count();
+                history.drain(..first);
+                remaining -= history.len();
+                sessions.push(SavedSession {
+                    metadata: SessionMetadata {
+                        id,
+                        label: record.label.clone(),
+                        launch: record.launch.clone(),
+                        exit_code: record.summary(id).exit_code,
+                    },
+                    history,
+                });
+            }
+            Ok(ProfileSnapshot {
+                preferences: self.preferences()?,
+                sessions,
+            })
+        })?;
+        store
+            .save(snapshot)
+            .map_err(|e| error("profileWrite", e.kind().to_string()))
+    }
+
     pub fn watch_background_exits(&self) -> std::io::Result<()> {
         let state = Arc::downgrade(&self.0);
         std::thread::Builder::new()
             .name("terminal-reaper".into())
-            .spawn(move || loop {
-                let Some(state) = state.upgrade() else { break };
-                if state.shutting_down.load(Ordering::Acquire) {
-                    break;
+            .spawn(move || {
+                let mut retry = ProfileRetry::new(Instant::now());
+                loop {
+                    let Some(state) = state.upgrade() else { break };
+                    if state.shutting_down.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let session = Session(state);
+                    let _ = session
+                        .access(|records| refresh_records(records, &session.0.profile_dirty));
+                    if !retry.flush(Instant::now(), &session.0.profile_dirty, || {
+                        session.persist_profile().is_ok()
+                    }) {
+                        eprintln!("Could not save Agentic Command session profile");
+                    }
+                    std::thread::sleep(PROFILE_RETRY_MIN);
                 }
-                let _ = Session(state).access(refresh_records);
-                std::thread::sleep(std::time::Duration::from_millis(250));
             })?;
         Ok(())
     }
@@ -284,7 +510,7 @@ impl Session {
                     .running
                     .as_mut()
                     .ok_or_else(|| error("notRunning", "The owning session is stopped"))?;
-                process.refresh_exit()?;
+                process.refresh_exit(&self.0.profile_dirty)?;
                 if !process.is_running() {
                     return Err(error("notRunning", "The owning session is stopped"));
                 }
@@ -306,9 +532,14 @@ impl Session {
                 owner_id,
                 launch: request,
                 running: Some(running),
+                restored_history: Vec::new(),
+                restored_exit_code: None,
             };
             let summary = record.summary(id);
             records.insert(id, record);
+            if owner_id.is_none() {
+                self.0.profile_dirty.store(true, Ordering::Release);
+            }
             Ok(summary)
         })
     }
@@ -324,8 +555,9 @@ impl Session {
         }
         let (pty, mut reader) = Pty::start(&request.program, &request.args, directory, size)
             .map_err(|e| error("launchFailed", e))?;
-        let output = Arc::new(Mutex::new(OutputBuffer::default()));
+        let output = Arc::new(BufferedOutput::default());
         let worker_output = output.clone();
+        let state = Arc::downgrade(&self.0);
         let changed = Arc::new(Notify::new());
         let worker_changed = Arc::clone(&changed);
         std::thread::Builder::new()
@@ -336,7 +568,7 @@ impl Session {
                     match reader.read(&mut chunk) {
                         Ok(0) => break,
                         Ok(count) => {
-                            let Ok(mut buffer) = worker_output.lock() else {
+                            let Ok(mut buffer) = worker_output.buffer.lock() else {
                                 return;
                             };
                             buffer.append(&chunk[..count]);
@@ -346,9 +578,13 @@ impl Session {
                         Err(_) => break,
                     }
                 }
-                if let Ok(mut buffer) = worker_output.lock() {
+                if let Ok(mut buffer) = worker_output.buffer.lock() {
                     buffer.closed = true;
                 }
+                if let Some(state) = state.upgrade() {
+                    state.profile_dirty.store(true, Ordering::Release);
+                }
+                worker_output.drained.notify_all();
                 worker_changed.notify_waiters();
             })
             .map_err(|e| error("readerFailed", e))?;
@@ -366,7 +602,7 @@ impl Session {
 
     pub fn list(&self) -> Result<Vec<SessionSummary>, TerminalError> {
         self.access(|records| {
-            refresh_records(records)?;
+            refresh_records(records, &self.0.profile_dirty)?;
             Ok(records
                 .iter()
                 .map(|(&id, record)| record.summary(id))
@@ -389,6 +625,9 @@ impl Session {
             record.launch.cols = cols;
             record.launch.rows = rows;
             record.running = Some(self.launch(&record.launch)?);
+            record.restored_history.clear();
+            record.restored_exit_code = None;
+            self.0.profile_dirty.store(true, Ordering::Release);
             Ok(record.summary(id))
         })
     }
@@ -401,6 +640,15 @@ impl Session {
             record.stop()?;
             close_owned(records, id)?;
             records.remove(&id);
+            let mut preferences = self
+                .0
+                .preferences
+                .lock()
+                .map_err(|e| error("profileLock", e))?;
+            if preferences.selected_session_id == Some(id) {
+                preferences.selected_session_id = None;
+            }
+            self.0.profile_dirty.store(true, Ordering::Release);
             Ok(())
         })
     }
@@ -480,8 +728,12 @@ impl Session {
     pub fn snapshot(&self, id: u32, cursor: u64) -> Result<Snapshot, TerminalError> {
         self.access(|records| {
             let running = find_process(records, id)?;
-            running.refresh_exit()?;
-            let buffer = running.output.lock().map_err(|e| error("outputLock", e))?;
+            running.refresh_exit(&self.0.profile_dirty)?;
+            let buffer = running
+                .output
+                .buffer
+                .lock()
+                .map_err(|e| error("outputLock", e))?;
             let mut frame = buffer.snapshot(cursor, running.exit_code);
             frame.stopped = running.stopped
                 && buffer.closed
@@ -502,20 +754,35 @@ impl Session {
                 })
                 .ok_or_else(|| error("notRunning", "Terminal process is unavailable"))?;
             record.stop()?;
+            self.0.profile_dirty.store(true, Ordering::Release);
             close_owned(records, record_id)
         })
     }
 
     pub fn stop_for_shutdown(&self) -> Result<(), TerminalError> {
-        self.access(|records| {
+        let (outputs, first_error) = self.access(|records| {
             let mut first_error = None;
+            let mut outputs = Vec::new();
             for record in records.values_mut() {
                 if let Err(error) = record.stop() {
                     first_error.get_or_insert(error);
                 }
+                if let Some(running) = record.running.as_ref() {
+                    outputs.push(Arc::clone(&running.output));
+                }
             }
-            first_error.map_or(Ok(()), Err)
-        })
+            Ok((outputs, first_error))
+        })?;
+        let deadline = Instant::now() + Duration::from_millis(500);
+        for output in outputs {
+            let buffer = output.buffer.lock().map_err(|e| error("outputLock", e))?;
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let _result = output
+                .drained
+                .wait_timeout_while(buffer, remaining, |buffer| !buffer.closed)
+                .map_err(|e| error("outputLock", e))?;
+        }
+        first_error.map_or(Ok(()), Err)
     }
 
     pub fn begin_shutdown(&self) -> bool {
@@ -527,6 +794,25 @@ impl Session {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn profile_write_retries_transient_errors_with_backoff() {
+        let now = Instant::now();
+        let dirty = AtomicBool::new(true);
+        let mut retry = ProfileRetry::new(now);
+        assert!(!retry.flush(now, &dirty, || false));
+        assert!(dirty.load(Ordering::Acquire));
+        assert!(retry.flush(now + PROFILE_RETRY_MIN / 2, &dirty, || panic!(
+            "retried too soon"
+        )));
+        assert!(!retry.flush(now + PROFILE_RETRY_MIN, &dirty, || false));
+        assert!(retry.flush(now + PROFILE_RETRY_MIN * 2, &dirty, || panic!(
+            "backoff did not grow"
+        )));
+        assert!(retry.flush(now + PROFILE_RETRY_MIN * 3, &dirty, || true));
+        assert!(!dirty.load(Ordering::Acquire));
+        assert_eq!(retry.delay, PROFILE_RETRY_MIN);
+    }
 
     #[test]
     fn output_snapshot_replays_numbered_batches_without_consuming_them() {

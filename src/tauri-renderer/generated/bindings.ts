@@ -5,6 +5,10 @@ import { invoke as __TAURI_INVOKE, Channel } from "@tauri-apps/api/core";
 /** Commands */
 export const commands = {
 	health: (diagnostic: string | null) => typedError<Health, string>(__TAURI_INVOKE("health", { diagnostic })),
+	profileGetPreferences: () => typedError<ProfilePreferences_Serialize, TerminalError>(__TAURI_INVOKE("profile_get_preferences")),
+	profileSetSelected: (sessionId: number | null) => typedError<null, TerminalError>(__TAURI_INVOKE("profile_set_selected", { sessionId })),
+	profileSetTheme: (theme: ProfileTheme) => typedError<null, TerminalError>(__TAURI_INVOKE("profile_set_theme", { theme })),
+	profileGetHistory: (sessionId: number) => typedError<number[], TerminalError>(__TAURI_INVOKE("profile_get_history", { sessionId })),
 	terminalDefaults: () => typedError<TerminalDefaults, string>(__TAURI_INVOKE("terminal_defaults")),
 	terminalStart: (request: LaunchRequest, label: string | null) => typedError<SessionSummary_Serialize, TerminalError>(__TAURI_INVOKE("terminal_start", { request, label })),
 	terminalOpenManual: (ownerId: number, cols: number, rows: number) => typedError<SessionSummary_Serialize, TerminalError>(__TAURI_INVOKE("terminal_open_manual", { ownerId, cols, rows })),
@@ -30,6 +34,20 @@ export type LaunchRequest = {
 	cols: number,
 	rows: number,
 };
+
+export type ProfilePreferences = ProfilePreferences_Serialize | ProfilePreferences_Deserialize;
+
+export type ProfilePreferences_Deserialize = {
+	selectedSessionId?: number | null,
+	theme: ProfileTheme,
+};
+
+export type ProfilePreferences_Serialize = {
+	selectedSessionId: number | null,
+	theme: ProfileTheme,
+};
+
+export type ProfileTheme = "system" | "light" | "dark";
 
 export type SessionSummary = SessionSummary_Serialize | SessionSummary_Deserialize;
 

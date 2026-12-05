@@ -1,4 +1,7 @@
-use crate::features::sessions::{LaunchRequest, Session, SessionSummary, Snapshot, TerminalError};
+use crate::features::sessions::{
+    LaunchRequest, ProfilePreferences, ProfileTheme, Session, SessionSummary, Snapshot,
+    TerminalError,
+};
 use serde::Serialize;
 use std::{error::Error, fs, io, path::PathBuf};
 use tauri::{Manager, WebviewWindowBuilder};
@@ -7,6 +10,8 @@ pub struct Profile {
     smoke_directory: Option<PathBuf>,
     #[cfg(feature = "native-smoke")]
     streaming_smoke: bool,
+    #[cfg(feature = "native-smoke")]
+    profile_smoke: bool,
 }
 
 pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
@@ -22,7 +27,13 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
         }
         None => app.path().app_data_dir()?,
     };
-    fs::create_dir_all(profile_directory)?;
+    fs::create_dir_all(&profile_directory)?;
+    let disable_protection = cfg!(feature = "native-smoke")
+        && smoke_directory.is_some()
+        && std::env::var("AGENTIC_COMMAND_DISABLE_HISTORY_PROTECTION")
+            .is_ok_and(|value| value == "1");
+    app.state::<Session>()
+        .open_profile(profile_directory, !disable_protection)?;
     let window = app
         .config()
         .app
@@ -78,10 +89,25 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
         builder =
             builder.initialization_script(include_str!("../../scripts/terminal-stream-fixture.js"));
     }
+    #[cfg(feature = "native-smoke")]
+    let profile_smoke = smoke_directory.is_some()
+        && std::env::var("AGENTIC_COMMAND_PROFILE_SMOKE").is_ok_and(|phase| {
+            matches!(phase.as_str(), "write" | "restore" | "restore-unprotected")
+        });
+    #[cfg(feature = "native-smoke")]
+    if profile_smoke {
+        let phase = serde_json::to_string(&std::env::var("AGENTIC_COMMAND_PROFILE_SMOKE")?)?;
+        builder = builder.initialization_script(format!(
+            "const agenticProfileSmokePhase = {phase};\n{}",
+            include_str!("../../scripts/profile-smoke-fixture.js")
+        ));
+    }
     app.manage(Profile {
         smoke_directory,
         #[cfg(feature = "native-smoke")]
         streaming_smoke,
+        #[cfg(feature = "native-smoke")]
+        profile_smoke,
     });
     builder.build()?;
     Ok(())
@@ -95,11 +121,25 @@ pub struct Health {
 #[tauri::command]
 #[specta::specta]
 pub fn health(
+    _window: tauri::WebviewWindow,
     profile: tauri::State<'_, Profile>,
     diagnostic: Option<String>,
 ) -> Result<Health, &'static str> {
     if let Some(directory) = &profile.smoke_directory {
         if let Some(diagnostic) = diagnostic {
+            #[cfg(feature = "native-smoke")]
+            if profile.profile_smoke {
+                if diagnostic == "profile-smoke-ready" {
+                    fs::write(directory.join("profile-smoke-ready"), "ready\n")
+                        .map_err(|_| "Could not write the profile smoke result")?;
+                    _window
+                        .close()
+                        .map_err(|_| "Could not close the profile smoke window")?;
+                } else if let Some(failure) = diagnostic.strip_prefix("profile-smoke-error: ") {
+                    fs::write(directory.join("profile-smoke-error"), failure)
+                        .map_err(|_| "Could not write the profile smoke error")?;
+                }
+            }
             #[cfg(feature = "native-smoke")]
             if profile.streaming_smoke {
                 if diagnostic == "terminal-stream-ready" {
@@ -124,6 +164,47 @@ pub fn health(
 pub struct TerminalDefaults {
     program: String,
     directory: PathBuf,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn profile_get_preferences(
+    session: tauri::State<'_, Session>,
+) -> Result<ProfilePreferences, TerminalError> {
+    session.preferences()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn profile_set_selected(
+    session: tauri::State<'_, Session>,
+    session_id: Option<u32>,
+) -> Result<(), TerminalError> {
+    terminal_task(&session, move |session| {
+        session.select_for_profile(session_id)
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn profile_set_theme(
+    session: tauri::State<'_, Session>,
+    theme: ProfileTheme,
+) -> Result<(), TerminalError> {
+    session.set_theme(theme)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn profile_get_history(
+    session: tauri::State<'_, Session>,
+    session_id: u32,
+) -> Result<Vec<u8>, TerminalError> {
+    terminal_task(&session, move |session| {
+        session.restored_history(session_id)
+    })
+    .await
 }
 
 #[tauri::command]

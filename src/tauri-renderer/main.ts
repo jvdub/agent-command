@@ -4,7 +4,7 @@ import "@xterm/xterm/css/xterm.css";
 import "../renderer/styles.css";
 import "./terminal.css";
 import { TERMINAL_OPTIONS } from "../renderer/constants.js";
-import { getNativeHealth, nativeTerminal } from "./native";
+import { getNativeHealth, nativeProfile, nativeTerminal } from "./native";
 import type { SessionSummary_Serialize as SessionSummary } from "./generated/bindings";
 
 const mount = document.querySelector<HTMLElement>("#terminal");
@@ -33,6 +33,7 @@ let generation = 0;
 let sessionId: number | null = null;
 let selectedId: number | null = null;
 let selectionRequest = 0;
+let selectionWrite = Promise.resolve<unknown>(undefined);
 let records: SessionSummary[] = [];
 let busy = false;
 let ready = false;
@@ -221,9 +222,21 @@ function selectRecord(record: SessionSummary | undefined, focus = false) {
   } else {
     sessionStorage.removeItem("selected-terminal");
   }
+  selectionWrite = selectionWrite
+    .then(() => nativeProfile.select(record?.id ?? null))
+    .catch((error) => {
+      if (generation === current) showError(error);
+    });
   if (record?.isRunning) onResize({ cols: terminal.cols, rows: terminal.rows });
   if (focus && record?.isRunning) terminal.focus();
   if (sessionId !== null) void stream(current);
+  else if (record) {
+    void nativeProfile.history(record.id).then((history) => {
+      if (generation === current && history.length) terminal.write(new Uint8Array(history));
+    }, (error) => {
+      if (generation === current) showError(error);
+    });
+  }
 }
 
 function setRecords(results: SessionSummary[]) {
@@ -325,8 +338,8 @@ manual.addEventListener("click", () => {
     (await nativeTerminal.openManual(record.ownerId ?? record.id, terminal.cols, terminal.rows)).id);
 });
 
-void Promise.all([getNativeHealth(), nativeTerminal.defaults(), nativeTerminal.list()]).then(
-  ([health, defaults, existing]) => {
+void Promise.all([getNativeHealth(), nativeTerminal.defaults(), nativeTerminal.list(), nativeProfile.preferences()]).then(
+  ([health, defaults, existing, preferences]) => {
     program.value = defaults.program;
     directory.value = defaults.directory;
     ready = health.ready;
@@ -334,7 +347,9 @@ void Promise.all([getNativeHealth(), nativeTerminal.defaults(), nativeTerminal.l
     if (ready) {
       const previousId = Number(sessionStorage.getItem("selected-terminal"));
       setRecords(existing);
-      selectRecord(records.find(({ id }) => id === previousId) ?? records.at(-1));
+      selectRecord(records.find(({ id }) => id === previousId)
+        ?? records.find(({ id }) => id === preferences.selectedSessionId)
+        ?? records.at(-1));
     }
   },
   () => {

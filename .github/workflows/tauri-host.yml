@@ -25,7 +25,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev dbus xvfb xauth
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev dbus gnome-keyring xvfb xauth
       - run: npm ci --ignore-scripts
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - run: npm run tauri:build -- --features native-smoke
@@ -44,6 +44,17 @@ jobs:
         run: ./scripts/smoke-tauri-terminal-exit.ps1 -Binary ./src-tauri/target/release/agentic-command.exe
       - if: runner.os == 'Linux'
         run: dbus-run-session -- xvfb-run --auto-servernum pwsh -File ./scripts/smoke-tauri-terminal-exit.ps1 -Binary ./src-tauri/target/release/agentic-command
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          node scripts/smoke-tauri-profile.mjs ./src-tauri/target/release/agentic-command.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/smoke-tauri-profile.mjs ./src-tauri/target/release/agentic-command.exe --unavailable
+      - if: runner.os == 'Linux'
+        run: |
+          bash scripts/with-tauri-test-keyring.sh cargo test --release --locked --manifest-path src-tauri/Cargo.toml --lib persistence::tests -- --include-ignored
+          bash scripts/with-tauri-test-keyring.sh node scripts/smoke-tauri-profile.mjs ./src-tauri/target/release/agentic-command
+          dbus-run-session -- xvfb-run --auto-servernum node scripts/smoke-tauri-profile.mjs ./src-tauri/target/release/agentic-command --unavailable
       - if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/smoke-tauri-host.ps1 -Dev
