@@ -6,8 +6,12 @@ mod terminal_exit_smoke;
 
 pub fn run() {
     use tauri::Manager;
+    let sessions = features::sessions::Session::default();
+    sessions
+        .watch_background_exits()
+        .expect("Could not start terminal reaper");
     let app = tauri::Builder::default()
-        .manage(features::sessions::Session::default())
+        .manage(sessions)
         .setup(platform::setup)
         .invoke_handler(ipc().invoke_handler())
         .build(tauri::generate_context!())
@@ -44,10 +48,14 @@ fn ipc() -> tauri_specta::Builder<tauri::Wry> {
         platform::health,
         platform::terminal_defaults,
         platform::terminal_start,
+        platform::terminal_open_manual,
+        platform::terminal_restart,
+        platform::terminal_close,
         platform::terminal_input,
         platform::terminal_resize,
-        platform::terminal_current,
+        platform::terminal_list,
         platform::terminal_read,
+        platform::terminal_cancel_read,
         platform::terminal_stop
     ])
 }

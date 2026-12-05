@@ -5,6 +5,7 @@ import "../renderer/styles.css";
 import "./terminal.css";
 import { TERMINAL_OPTIONS } from "../renderer/constants.js";
 import { getNativeHealth, nativeTerminal } from "./native";
+import type { SessionSummary_Serialize as SessionSummary } from "./generated/bindings";
 
 const mount = document.querySelector<HTMLElement>("#terminal");
 const status = document.querySelector<HTMLElement>("#native-status");
@@ -14,23 +15,29 @@ const args = document.querySelector<HTMLInputElement>("#terminal-args");
 const directory = document.querySelector<HTMLInputElement>("#terminal-directory");
 const start = document.querySelector<HTMLButtonElement>("#terminal-start");
 const stop = document.querySelector<HTMLButtonElement>("#terminal-stop");
-if (!mount || !status || !form || !program || !args || !directory || !start || !stop) {
+const label = document.querySelector<HTMLInputElement>("#terminal-label");
+const picker = document.querySelector<HTMLSelectElement>("#terminal-sessions");
+const manual = document.querySelector<HTMLButtonElement>("#terminal-manual");
+const restart = document.querySelector<HTMLButtonElement>("#terminal-restart");
+const close = document.querySelector<HTMLButtonElement>("#terminal-close");
+if (!mount || !status || !form || !program || !args || !directory || !start || !stop ||
+    !label || !picker || !manual || !restart || !close) {
   throw new Error("Terminal view could not mount");
 }
 
-const terminal = new Terminal({
-  ...TERMINAL_OPTIONS,
-  disableStdin: true,
-});
-const fit = new FitAddon();
-terminal.loadAddon(fit);
-terminal.open(mount);
-const observer = new ResizeObserver(() => fit.fit());
-observer.observe(mount);
+let terminal: Terminal;
+let fit: FitAddon;
 
 let active = false;
 let generation = 0;
 let sessionId: number | null = null;
+let selectedId: number | null = null;
+let selectionRequest = 0;
+let records: SessionSummary[] = [];
+let busy = false;
+let ready = false;
+const reads = new Map<number, Promise<unknown>>();
+const cancelingReads = new Set<number>();
 let cursor = "0";
 let decoder = new TextDecoder();
 let pendingInput = "";
@@ -46,38 +53,93 @@ function showError(error: unknown) {
 function setActive(running: boolean) {
   active = running;
   terminal.options.disableStdin = !running;
-  start!.disabled = running;
-  stop!.disabled = !running;
   if (!running) pendingInput = "";
+  updateControls();
+}
+
+function updateControls() {
+  const selection = records.find((record) => record.id === selectedId);
+  const owner = records.find((record) => record.id === (selection?.ownerId ?? selection?.id));
+  start!.disabled = !ready || busy;
+  picker!.disabled = busy || records.length === 0;
+  manual!.disabled = busy || !owner?.isRunning;
+  stop!.disabled = busy || !active;
+  restart!.disabled = busy || !selection;
+  close!.disabled = busy || !selection;
 }
 
 async function stream(current: number) {
-  if (!active || generation !== current || sessionId === null) return;
+  if (generation !== current || sessionId === null) return;
+  const processId = sessionId;
+  const view = terminal;
+  const selection = selectionRequest;
+  const previous = reads.get(processId);
+  if (previous) await previous.catch(() => undefined);
+  if (generation !== current) return;
+  const read = nativeTerminal.read(processId, cursor);
+  reads.set(processId, read);
   try {
-    const snapshot = await nativeTerminal.read(sessionId, cursor);
+    const snapshot = await read;
     if (generation !== current) return;
     if (snapshot.resync) {
-      terminal.reset();
+      view.reset();
       decoder = new TextDecoder();
-      terminal.writeln("[Terminal output exceeded the replay window. Replaying retained output.]");
+      view.writeln("[Terminal output exceeded the replay window. Replaying retained output.]");
       status!.textContent = "Running (output resynced)";
     }
     const exitCode = snapshot.exitCode ?? null;
-    const output = decoder.decode(new Uint8Array(snapshot.output), { stream: exitCode === null });
+    const ended = exitCode !== null || snapshot.stopped;
+    const output = decoder.decode(new Uint8Array(snapshot.output), { stream: !ended });
     if (output) {
-      await new Promise<void>((resolve) => terminal.write(output, resolve));
+      await new Promise<void>((resolve) => view.write(output, resolve));
     }
     if (generation !== current) return;
     cursor = snapshot.nextCursor;
-    if (exitCode !== null) {
+    if (ended) {
+      const selection = records.find((record) => record.id === selectedId);
+      if (selection) selection.isRunning = false;
       setActive(false);
-      status!.textContent = `Exited with code ${exitCode}`;
+      status!.textContent = snapshot.stopped ? "Stopped" : `Exited with code ${exitCode}`;
       return;
     }
-    void stream(current);
   } catch (error) {
-    if (generation === current) showError(error);
+    if (generation === current) {
+      const code = error && typeof error === "object" && "code" in error ? error.code : null;
+      if (code === "streamReplaced") {
+        window.setTimeout(() => void stream(current), 0);
+      } else if (code === "notRunning" && !busy && selection === selectionRequest) {
+        const ownerId = records.find((record) => record.id === selectedId)?.ownerId;
+        try {
+          const currentRecords = await nativeTerminal.list();
+          if (generation === current && selection === selectionRequest) {
+            setRecords(currentRecords);
+            selectRecord(records.find((record) => record.id === ownerId) ?? records.at(-1));
+          }
+        } catch (failure) {
+          if (generation === current && selection === selectionRequest) showError(failure);
+        }
+      } else {
+        showError(error);
+      }
+    }
+    return;
+  } finally {
+    if (reads.get(processId) === read) reads.delete(processId);
   }
+  void stream(current);
+}
+
+function abandonRead(processId: number) {
+  const pending = reads.get(processId);
+  if (!pending || cancelingReads.has(processId)) return;
+  // A remount must wait for both the old read and its cancellation before opening a newer read.
+  const closed = Promise.allSettled([pending, nativeTerminal.cancelRead(processId)]);
+  cancelingReads.add(processId);
+  reads.set(processId, closed);
+  void closed.then(() => {
+    cancelingReads.delete(processId);
+    if (reads.get(processId) === closed) reads.delete(processId);
+  });
 }
 
 async function flushInput() {
@@ -105,7 +167,7 @@ async function flushInput() {
   }
 }
 
-terminal.onData((input) => {
+function onData(input: string) {
   if (!active || stop!.disabled) return;
   if (input.length + pendingInput.length > MAX_PENDING_INPUT) {
     showError("Terminal input buffer is full");
@@ -113,73 +175,166 @@ terminal.onData((input) => {
   }
   pendingInput += input;
   void flushInput();
-});
+}
 
-terminal.onResize(({ cols, rows }) => {
+function onResize({ cols, rows }: { cols: number; rows: number }) {
   if (!active || sessionId === null) return;
   const current = generation;
   void nativeTerminal.resize(sessionId, cols, rows).catch((error) => {
     if (current === generation) showError(error);
   });
-});
+}
 
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  if (active || start.disabled) return;
-  start.disabled = true;
+function mountTerminal() {
+  terminal?.dispose();
+  terminal = new Terminal({ ...TERMINAL_OPTIONS, disableStdin: true });
+  fit = new FitAddon();
+  terminal.loadAddon(fit);
+  terminal.open(mount!);
+  terminal.onData(onData);
+  terminal.onResize(onResize);
+  fit.fit();
+}
+
+function selectRecord(record: SessionSummary | undefined, focus = false) {
+  selectionRequest++;
+  const current = ++generation;
+  if (sessionId !== null) abandonRead(sessionId);
+  pendingInput = "";
+  active = false;
+  selectedId = record?.id ?? null;
+  sessionId = record?.processId ?? null;
+  cursor = "0";
+  decoder = new TextDecoder();
+  mountTerminal();
+  setActive(record?.isRunning ?? false);
+  status!.textContent = !record
+    ? "Desktop host ready"
+    : record.isRunning
+      ? "Running"
+      : record.exitCode === null
+        ? "Stopped"
+        : `Exited with code ${record.exitCode}`;
+  if (record) {
+    sessionStorage.setItem("selected-terminal", String(record.id));
+    picker!.value = String(record.id);
+  } else {
+    sessionStorage.removeItem("selected-terminal");
+  }
+  if (record?.isRunning) onResize({ cols: terminal.cols, rows: terminal.rows });
+  if (focus && record?.isRunning) terminal.focus();
+  if (sessionId !== null) void stream(current);
+}
+
+function setRecords(results: SessionSummary[]) {
+  records = results;
+  picker!.replaceChildren(...records.map((record) => {
+    const owner = records.find(({ id }) => id === record.ownerId);
+    return new Option(owner ? `${owner.label} / ${record.label}` : record.label, String(record.id));
+  }));
+}
+
+async function changeRecords(action: () => Promise<number | null>) {
+  if (busy) return;
+  selectionRequest++;
+  busy = true;
+  updateControls();
   try {
+    const id = await action();
+    setRecords(await nativeTerminal.list());
+    selectRecord(records.find((record) => record.id === id) ?? records.at(-1), true);
+  } catch (error) {
+    // Restart may stop the old process before the new launch fails.
+    try {
+      setRecords(await nativeTerminal.list());
+      const record = records.find((item) => item.id === selectedId);
+      if ((record?.processId ?? null) !== sessionId) selectRecord(record);
+      if (selectedId !== null) picker!.value = String(selectedId);
+    } catch {
+      // Preserve the operation's original error.
+    }
+    showError(error);
+  } finally {
+    busy = false;
+    updateControls();
+  }
+}
+
+async function chooseRecord(id: number) {
+  const request = ++selectionRequest;
+  const previousOwner = records.find((record) => record.id === id)?.ownerId;
+  try {
+    const fresh = await nativeTerminal.list();
+    if (request !== selectionRequest || busy) return;
+    setRecords(fresh);
+    selectRecord(records.find((record) => record.id === id)
+      ?? records.find((record) => record.id === previousOwner)
+      ?? records.at(-1), true);
+  } catch (error) {
+    if (request !== selectionRequest || busy) return;
+    picker!.value = selectedId === null ? "" : String(selectedId);
+    showError(error);
+  }
+}
+
+mountTerminal();
+new ResizeObserver(() => fit.fit()).observe(mount);
+picker.addEventListener("change", () => void chooseRecord(Number(picker.value)));
+
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (start.disabled) return;
+  void changeRecords(async () => {
     const launchArgs: unknown = JSON.parse(args.value);
     if (!Array.isArray(launchArgs) || launchArgs.some((arg) => typeof arg !== "string")) {
       throw new Error("Arguments must be a JSON array of strings");
     }
     fit.fit();
-    sessionId = await nativeTerminal.start({
+    const created = await nativeTerminal.start({
       program: program.value,
       args: launchArgs,
       directory: directory.value,
       cols: terminal.cols,
       rows: terminal.rows,
-    });
-    cursor = "0";
-    decoder = new TextDecoder();
-    terminal.reset();
-    setActive(true);
-    status.textContent = "Running";
-    terminal.focus();
-    void stream(++generation);
-  } catch (error) {
-    showError(error);
-    setActive(false);
-  }
+    }, label.value || null);
+    label.value = "";
+    return created.id;
+  });
 });
 
-stop.addEventListener("click", async () => {
-  if (sessionId === null) return;
-  stop.disabled = true;
-  pendingInput = "";
-  generation++;
-  try {
-    await nativeTerminal.stop(sessionId);
-    setActive(false);
-    status.textContent = "Stopped";
-  } catch (error) {
-    showError(error);
-    stop.disabled = false;
-    void stream(generation);
-  }
+stop.addEventListener("click", () => {
+  const process = sessionId;
+  const id = selectedId;
+  if (process === null) return;
+  void changeRecords(async () => { await nativeTerminal.stop(process); return id; });
 });
 
-void Promise.all([getNativeHealth(), nativeTerminal.defaults(), nativeTerminal.current()]).then(
-  ([{ ready }, defaults, existingSession]) => {
+restart.addEventListener("click", () => {
+  const id = selectedId;
+  if (id !== null) void changeRecords(async () => (await nativeTerminal.restart(id, terminal.cols, terminal.rows)).id);
+});
+
+close.addEventListener("click", () => {
+  const record = records.find(({ id }) => id === selectedId);
+  if (record) void changeRecords(async () => { await nativeTerminal.close(record.id); return record.ownerId; });
+});
+
+manual.addEventListener("click", () => {
+  const record = records.find(({ id }) => id === selectedId);
+  if (record) void changeRecords(async () =>
+    (await nativeTerminal.openManual(record.ownerId ?? record.id, terminal.cols, terminal.rows)).id);
+});
+
+void Promise.all([getNativeHealth(), nativeTerminal.defaults(), nativeTerminal.list()]).then(
+  ([health, defaults, existing]) => {
     program.value = defaults.program;
     directory.value = defaults.directory;
-    start.disabled = !ready;
+    ready = health.ready;
     status.textContent = ready ? "Desktop host ready" : "Desktop host unavailable";
-    if (ready && existingSession !== null) {
-      sessionId = existingSession;
-      setActive(true);
-      status.textContent = "Reconnecting to terminal";
-      void stream(++generation);
+    if (ready) {
+      const previousId = Number(sessionStorage.getItem("selected-terminal"));
+      setRecords(existing);
+      selectRecord(records.find(({ id }) => id === previousId) ?? records.at(-1));
     }
   },
   () => {

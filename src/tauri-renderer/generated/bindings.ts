@@ -6,11 +6,15 @@ import { invoke as __TAURI_INVOKE, Channel } from "@tauri-apps/api/core";
 export const commands = {
 	health: (diagnostic: string | null) => typedError<Health, string>(__TAURI_INVOKE("health", { diagnostic })),
 	terminalDefaults: () => typedError<TerminalDefaults, string>(__TAURI_INVOKE("terminal_defaults")),
-	terminalStart: (request: LaunchRequest) => typedError<number, TerminalError>(__TAURI_INVOKE("terminal_start", { request })),
+	terminalStart: (request: LaunchRequest, label: string | null) => typedError<SessionSummary_Serialize, TerminalError>(__TAURI_INVOKE("terminal_start", { request, label })),
+	terminalOpenManual: (ownerId: number, cols: number, rows: number) => typedError<SessionSummary_Serialize, TerminalError>(__TAURI_INVOKE("terminal_open_manual", { ownerId, cols, rows })),
+	terminalRestart: (id: number, cols: number, rows: number) => typedError<SessionSummary_Serialize, TerminalError>(__TAURI_INVOKE("terminal_restart", { id, cols, rows })),
+	terminalClose: (id: number) => typedError<null, TerminalError>(__TAURI_INVOKE("terminal_close", { id })),
 	terminalInput: (sessionId: number, input: string) => typedError<null, TerminalError>(__TAURI_INVOKE("terminal_input", { sessionId, input })),
 	terminalResize: (sessionId: number, cols: number, rows: number) => typedError<null, TerminalError>(__TAURI_INVOKE("terminal_resize", { sessionId, cols, rows })),
-	terminalCurrent: () => typedError<number | null, TerminalError>(__TAURI_INVOKE("terminal_current")),
+	terminalList: () => typedError<SessionSummary_Serialize[], TerminalError>(__TAURI_INVOKE("terminal_list")),
 	terminalRead: (sessionId: number, cursor: string, output: Channel<Snapshot_Deserialize>) => typedError<null, TerminalError>(__TAURI_INVOKE("terminal_read", { sessionId, cursor, output })),
+	terminalCancelRead: (sessionId: number) => typedError<null, TerminalError>(__TAURI_INVOKE("terminal_cancel_read", { sessionId })),
 	terminalStop: (sessionId: number) => typedError<null, TerminalError>(__TAURI_INVOKE("terminal_stop", { sessionId })),
 };
 
@@ -27,6 +31,26 @@ export type LaunchRequest = {
 	rows: number,
 };
 
+export type SessionSummary = SessionSummary_Serialize | SessionSummary_Deserialize;
+
+export type SessionSummary_Deserialize = {
+	id: number,
+	processId?: number | null,
+	label: string,
+	ownerId?: number | null,
+	isRunning: boolean,
+	exitCode?: number | null,
+};
+
+export type SessionSummary_Serialize = {
+	id: number,
+	processId: number | null,
+	label: string,
+	ownerId: number | null,
+	isRunning: boolean,
+	exitCode: number | null,
+};
+
 export type Snapshot = Snapshot_Serialize | Snapshot_Deserialize;
 
 export type Snapshot_Deserialize = {
@@ -34,6 +58,7 @@ export type Snapshot_Deserialize = {
 	nextCursor: string,
 	resync: boolean,
 	exitCode?: number | null,
+	stopped: boolean,
 };
 
 export type Snapshot_Serialize = {
@@ -41,6 +66,7 @@ export type Snapshot_Serialize = {
 	nextCursor: string,
 	resync: boolean,
 	exitCode: number | null,
+	stopped: boolean,
 };
 
 export type TerminalDefaults = {

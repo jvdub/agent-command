@@ -12,12 +12,19 @@
         <p id="native-status" class="status-meta" role="status">Connecting…</p>
       </div>
       <form id="terminal-launch" aria-label="Launch terminal">
+        <label>Session name <input id="terminal-label" /></label>
         <label>Program <input id="terminal-program" required /></label>
         <label>Arguments (JSON array) <input id="terminal-args" value="[]" required /></label>
         <label>Working directory <input id="terminal-directory" required /></label>
         <button id="terminal-start" type="submit" disabled>Start</button>
-        <button id="terminal-stop" type="button" disabled>Stop</button>
       </form>
+      <div id="terminal-controls">
+        <label>Terminal <select id="terminal-sessions" disabled></select></label>
+        <button id="terminal-manual" type="button" disabled>New manual terminal</button>
+        <button id="terminal-stop" type="button" disabled>Stop</button>
+        <button id="terminal-restart" type="button" disabled>Restart</button>
+        <button id="terminal-close" type="button" disabled>Close</button>
+      </div>
       <div id="terminal" aria-label="Main Agent Terminal"></div>
     </main>
     <script type="module" src="/main.ts"></script>

@@ -8,7 +8,8 @@
   min-height: 0;
 }
 
-#terminal-launch {
+#terminal-launch,
+#terminal-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: end;

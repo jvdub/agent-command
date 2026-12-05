@@ -1,7 +1,7 @@
 use crate::infrastructure::pty::Pty;
 use portable_pty::PtySize;
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -16,19 +16,127 @@ pub struct Session(Arc<State>);
 
 #[derive(Default)]
 struct State {
-    running: Mutex<Option<Running>>,
+    records: Mutex<BTreeMap<u32, Record>>,
     shutting_down: AtomicBool,
     next_id: AtomicU32,
-    read_sequence: AtomicU32,
-    changed: Arc<Notify>,
 }
 
 struct Running {
     pty: Pty,
     id: u32,
-    finished: bool,
+    read_sequence: u32,
+    changed: Arc<Notify>,
+    stopped: bool,
     output: Arc<Mutex<OutputBuffer>>,
     exit_code: Option<u32>,
+}
+
+struct Record {
+    label: String,
+    owner_id: Option<u32>,
+    launch: LaunchRequest,
+    running: Option<Running>,
+}
+
+#[derive(Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSummary {
+    pub(crate) id: u32,
+    pub(crate) process_id: Option<u32>,
+    label: String,
+    owner_id: Option<u32>,
+    is_running: bool,
+    exit_code: Option<u32>,
+}
+
+impl Record {
+    fn stop(&mut self) -> Result<(), TerminalError> {
+        if let Some(running) = &mut self.running {
+            if running.is_running() {
+                running.pty.stop().map_err(|e| error("stopFailed", e))?;
+                running.stopped = true;
+            }
+            running.changed.notify_waiters();
+        }
+        Ok(())
+    }
+
+    fn summary(&self, id: u32) -> SessionSummary {
+        SessionSummary {
+            id,
+            process_id: self.running.as_ref().map(|running| running.id),
+            label: self.label.clone(),
+            owner_id: self.owner_id,
+            is_running: self.running.as_ref().is_some_and(Running::is_running),
+            exit_code: self.running.as_ref().and_then(|running| running.exit_code),
+        }
+    }
+}
+
+impl Running {
+    fn is_running(&self) -> bool {
+        !self.stopped && self.exit_code.is_none()
+    }
+
+    fn refresh_exit(&mut self) -> Result<(), TerminalError> {
+        if self.is_running() {
+            self.exit_code = self.pty.try_exit().map_err(|e| error("waitFailed", e))?;
+            if self.exit_code.is_some() {
+                self.changed.notify_waiters();
+            }
+        }
+        Ok(())
+    }
+}
+
+pub struct ReadSubscription {
+    pub sequence: u32,
+    pub changed: Arc<Notify>,
+}
+
+fn close_owned(records: &mut BTreeMap<u32, Record>, owner: u32) -> Result<(), TerminalError> {
+    let ids: Vec<_> = records
+        .iter()
+        .filter_map(|(&id, entry)| (entry.owner_id == Some(owner)).then_some(id))
+        .collect();
+    for id in ids {
+        records.get_mut(&id).expect("owned terminal").stop()?;
+        records.remove(&id);
+    }
+    Ok(())
+}
+
+fn refresh_records(records: &mut BTreeMap<u32, Record>) -> Result<(), TerminalError> {
+    let mut exited = Vec::new();
+    let mut first_error = None;
+    for (&id, record) in records.iter_mut() {
+        let Some(running) = &mut record.running else {
+            continue;
+        };
+        if let Err(error) = running.refresh_exit() {
+            first_error.get_or_insert(error);
+        }
+        if record.owner_id.is_none() && !running.is_running() {
+            exited.push(id);
+        }
+    }
+    for owner in exited {
+        if let Err(error) = close_owned(records, owner) {
+            first_error.get_or_insert(error);
+        }
+    }
+    first_error.map_or(Ok(()), Err)
+}
+
+fn find_process(
+    records: &mut BTreeMap<u32, Record>,
+    id: u32,
+) -> Result<&mut Running, TerminalError> {
+    records
+        .values_mut()
+        .filter_map(|record| record.running.as_mut())
+        .find(|running| running.id == id)
+        .ok_or_else(|| error("notRunning", "Terminal process is unavailable"))
 }
 
 #[derive(Default)]
@@ -38,7 +146,7 @@ struct OutputBuffer {
     closed: bool,
 }
 
-#[derive(Deserialize, specta::Type)]
+#[derive(Clone, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LaunchRequest {
     pub(crate) program: String,
@@ -69,6 +177,7 @@ pub struct Snapshot {
     pub(crate) next_cursor: String,
     pub(crate) resync: bool,
     pub(crate) exit_code: Option<u32>,
+    pub(crate) stopped: bool,
 }
 
 impl OutputBuffer {
@@ -110,6 +219,7 @@ impl OutputBuffer {
             } else {
                 None
             },
+            stopped: false,
         }
     }
 }
@@ -127,15 +237,83 @@ fn terminal_size(cols: u16, rows: u16) -> Result<PtySize, TerminalError> {
 }
 
 impl Session {
-    fn access<T>(
-        &self,
-        use_session: impl FnOnce(&mut Option<Running>) -> Result<T, TerminalError>,
-    ) -> Result<T, TerminalError> {
-        let mut session = self.0.running.lock().map_err(|e| error("sessionLock", e))?;
-        use_session(&mut session)
+    pub fn watch_background_exits(&self) -> std::io::Result<()> {
+        let state = Arc::downgrade(&self.0);
+        std::thread::Builder::new()
+            .name("terminal-reaper".into())
+            .spawn(move || loop {
+                let Some(state) = state.upgrade() else { break };
+                if state.shutting_down.load(Ordering::Acquire) {
+                    break;
+                }
+                let _ = Session(state).access(refresh_records);
+                std::thread::sleep(std::time::Duration::from_millis(250));
+            })?;
+        Ok(())
     }
 
+    fn access<T>(
+        &self,
+        use_records: impl FnOnce(&mut BTreeMap<u32, Record>) -> Result<T, TerminalError>,
+    ) -> Result<T, TerminalError> {
+        let mut records = self.0.records.lock().map_err(|e| error("sessionLock", e))?;
+        use_records(&mut records)
+    }
+
+    #[cfg(any(test, feature = "native-smoke"))]
     pub fn start(&self, request: LaunchRequest) -> Result<u32, TerminalError> {
+        self.create(request, None, None).map(|record| record.id)
+    }
+
+    pub fn create(
+        &self,
+        mut request: LaunchRequest,
+        label: Option<String>,
+        owner_id: Option<u32>,
+    ) -> Result<SessionSummary, TerminalError> {
+        self.access(|records| {
+            if self.0.shutting_down.load(Ordering::Acquire) {
+                return Err(error("shuttingDown", "The desktop application is closing"));
+            }
+            if let Some(owner) = owner_id {
+                let owner = records
+                    .get_mut(&owner)
+                    .filter(|record| record.owner_id.is_none())
+                    .ok_or_else(|| error("unknownSession", "Select a named session first"))?;
+                let process = owner
+                    .running
+                    .as_mut()
+                    .ok_or_else(|| error("notRunning", "The owning session is stopped"))?;
+                process.refresh_exit()?;
+                if !process.is_running() {
+                    return Err(error("notRunning", "The owning session is stopped"));
+                }
+                request.directory.clone_from(&owner.launch.directory);
+            }
+            let running = self.launch(&request)?;
+            let id = running.id;
+            let prefix = if owner_id.is_some() {
+                "Manual terminal"
+            } else {
+                "Session"
+            };
+            let label = label
+                .map(|label| label.trim().to_owned())
+                .filter(|label| !label.is_empty())
+                .unwrap_or_else(|| format!("{prefix} {id}"));
+            let record = Record {
+                label,
+                owner_id,
+                launch: request,
+                running: Some(running),
+            };
+            let summary = record.summary(id);
+            records.insert(id, record);
+            Ok(summary)
+        })
+    }
+
+    fn launch(&self, request: &LaunchRequest) -> Result<Running, TerminalError> {
         let size = terminal_size(request.cols, request.rows)?;
         let directory = Path::new(&request.directory);
         if !directory.is_absolute() || !directory.is_dir() {
@@ -144,52 +322,86 @@ impl Session {
                 "Select an existing absolute working directory",
             ));
         }
-        self.access(|session| {
+        let (pty, mut reader) = Pty::start(&request.program, &request.args, directory, size)
+            .map_err(|e| error("launchFailed", e))?;
+        let output = Arc::new(Mutex::new(OutputBuffer::default()));
+        let worker_output = output.clone();
+        let changed = Arc::new(Notify::new());
+        let worker_changed = Arc::clone(&changed);
+        std::thread::Builder::new()
+            .name("terminal-reader".into())
+            .spawn(move || {
+                let mut chunk = [0u8; 8192];
+                loop {
+                    match reader.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(count) => {
+                            let Ok(mut buffer) = worker_output.lock() else {
+                                return;
+                            };
+                            buffer.append(&chunk[..count]);
+                            worker_changed.notify_waiters();
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(_) => break,
+                    }
+                }
+                if let Ok(mut buffer) = worker_output.lock() {
+                    buffer.closed = true;
+                }
+                worker_changed.notify_waiters();
+            })
+            .map_err(|e| error("readerFailed", e))?;
+        let id = self.0.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+        Ok(Running {
+            pty,
+            id,
+            read_sequence: 0,
+            changed,
+            stopped: false,
+            output,
+            exit_code: None,
+        })
+    }
+
+    pub fn list(&self) -> Result<Vec<SessionSummary>, TerminalError> {
+        self.access(|records| {
+            refresh_records(records)?;
+            Ok(records
+                .iter()
+                .map(|(&id, record)| record.summary(id))
+                .collect())
+        })
+    }
+
+    pub fn restart(&self, id: u32, cols: u16, rows: u16) -> Result<SessionSummary, TerminalError> {
+        terminal_size(cols, rows)?;
+        self.access(|records| {
             if self.0.shutting_down.load(Ordering::Acquire) {
                 return Err(error("shuttingDown", "The desktop application is closing"));
             }
-            if session.as_ref().is_some_and(|running| !running.finished) {
-                return Err(error("alreadyRunning", "A terminal session already exists"));
-            }
-            let (pty, mut reader) = Pty::start(&request.program, &request.args, directory, size)
-                .map_err(|e| error("launchFailed", e))?;
-            let output = Arc::new(Mutex::new(OutputBuffer::default()));
-            let worker_output = output.clone();
-            let changed = Arc::clone(&self.0.changed);
-            std::thread::Builder::new()
-                .name("terminal-reader".into())
-                .spawn(move || {
-                    let mut chunk = [0u8; 8192];
-                    loop {
-                        match reader.read(&mut chunk) {
-                            Ok(0) => break,
-                            Ok(count) => {
-                                let Ok(mut buffer) = worker_output.lock() else {
-                                    return;
-                                };
-                                buffer.append(&chunk[..count]);
-                                changed.notify_waiters();
-                            }
-                            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                            Err(_) => break,
-                        }
-                    }
-                    if let Ok(mut buffer) = worker_output.lock() {
-                        buffer.closed = true;
-                    }
-                    changed.notify_waiters();
-                })
-                .map_err(|e| error("readerFailed", e))?;
-            let id = self.0.next_id.fetch_add(1, Ordering::Relaxed) + 1;
-            *session = Some(Running {
-                pty,
-                id,
-                finished: false,
-                output,
-                exit_code: None,
-            });
-            self.0.changed.notify_waiters();
-            Ok(id)
+            let record = records
+                .get_mut(&id)
+                .ok_or_else(|| error("unknownSession", "Terminal session is unavailable"))?;
+            record.stop()?;
+            close_owned(records, id)?;
+            let record = records.get_mut(&id).expect("restarted session");
+            record.launch.cols = cols;
+            record.launch.rows = rows;
+            record.running = Some(self.launch(&record.launch)?);
+            Ok(record.summary(id))
+        })
+    }
+
+    pub fn close(&self, id: u32) -> Result<(), TerminalError> {
+        self.access(|records| {
+            let record = records
+                .get_mut(&id)
+                .ok_or_else(|| error("unknownSession", "Terminal session is unavailable"))?;
+            record.stop()?;
+            close_owned(records, id)?;
+            records.remove(&id);
+            Ok(())
         })
     }
 
@@ -200,11 +412,8 @@ impl Session {
                 "Terminal input exceeds the per-request limit",
             ));
         }
-        let writer = self.access(|session| {
-            let running = session
-                .as_ref()
-                .filter(|running| running.id == id)
-                .ok_or_else(|| error("notRunning", "Start a terminal first"))?;
+        let writer = self.access(|records| {
+            let running = find_process(records, id)?;
             running
                 .pty
                 .input
@@ -219,11 +428,8 @@ impl Session {
 
     pub fn resize(&self, id: u32, cols: u16, rows: u16) -> Result<(), TerminalError> {
         let size = terminal_size(cols, rows)?;
-        self.access(|session| {
-            let running = session
-                .as_ref()
-                .filter(|running| running.id == id)
-                .ok_or_else(|| error("notRunning", "Start a terminal first"))?;
+        self.access(|records| {
+            let running = find_process(records, id)?;
             running
                 .pty
                 .master
@@ -234,72 +440,81 @@ impl Session {
         })
     }
 
+    #[cfg(any(test, feature = "native-smoke"))]
     pub fn current_id(&self) -> Result<Option<u32>, TerminalError> {
-        self.access(|session| Ok(session.as_ref().map(|running| running.id)))
-    }
-
-    pub fn begin_read(&self, session_id: u32) -> Result<u32, TerminalError> {
-        self.access(|session| {
-            if session.as_ref().map(|running| running.id) != Some(session_id) {
-                return Err(error("notRunning", "Terminal session is unavailable"));
-            }
-            let read = self
-                .0
-                .read_sequence
-                .fetch_add(1, Ordering::AcqRel)
-                .wrapping_add(1);
-            self.0.changed.notify_waiters();
-            Ok(read)
+        self.access(|records| {
+            Ok(records
+                .values()
+                .rev()
+                .find_map(|record| record.running.as_ref().map(|running| running.id)))
         })
     }
 
-    pub fn is_current_read(&self, read: u32) -> bool {
-        self.0.read_sequence.load(Ordering::Acquire) == read
+    pub fn begin_read(&self, session_id: u32) -> Result<ReadSubscription, TerminalError> {
+        self.access(|records| {
+            let running = find_process(records, session_id)?;
+            running.read_sequence = running.read_sequence.wrapping_add(1);
+            running.changed.notify_waiters();
+            Ok(ReadSubscription {
+                sequence: running.read_sequence,
+                changed: running.changed.clone(),
+            })
+        })
     }
 
-    pub fn changed(&self) -> &Notify {
-        &self.0.changed
+    pub fn is_current_read(&self, process_id: u32, read: u32) -> bool {
+        self.access(|records| Ok(find_process(records, process_id)?.read_sequence == read))
+            .unwrap_or(false)
+    }
+
+    pub fn cancel_read(&self, process_id: u32) -> Result<(), TerminalError> {
+        self.access(|records| {
+            if let Ok(running) = find_process(records, process_id) {
+                running.read_sequence = running.read_sequence.wrapping_add(1);
+                running.changed.notify_waiters();
+            }
+            Ok(())
+        })
     }
 
     pub fn snapshot(&self, id: u32, cursor: u64) -> Result<Snapshot, TerminalError> {
-        self.access(|session| {
-            let running = session
-                .as_mut()
-                .filter(|running| running.id == id)
-                .ok_or_else(|| error("notRunning", "Start a terminal first"))?;
-            if running.exit_code.is_none() {
-                running.exit_code = running.pty.try_exit().map_err(|e| error("waitFailed", e))?;
-            }
-            let snapshot = {
-                let buffer = running.output.lock().map_err(|e| error("outputLock", e))?;
-                buffer.snapshot(cursor, running.exit_code)
-            };
-            if snapshot.exit_code.is_some() {
-                running.finished = true;
-            }
-            Ok(snapshot)
+        self.access(|records| {
+            let running = find_process(records, id)?;
+            running.refresh_exit()?;
+            let buffer = running.output.lock().map_err(|e| error("outputLock", e))?;
+            let mut frame = buffer.snapshot(cursor, running.exit_code);
+            frame.stopped = running.stopped
+                && buffer.closed
+                && frame.next_cursor == (buffer.first + buffer.bytes.len() as u64).to_string();
+            Ok(frame)
         })
     }
 
     pub fn stop(&self, id: u32) -> Result<(), TerminalError> {
-        self.stop_matching(Some(id))
+        self.access(|records| {
+            let (&record_id, record) = records
+                .iter_mut()
+                .find(|(_, record)| {
+                    record
+                        .running
+                        .as_ref()
+                        .is_some_and(|running| running.id == id && running.is_running())
+                })
+                .ok_or_else(|| error("notRunning", "Terminal process is unavailable"))?;
+            record.stop()?;
+            close_owned(records, record_id)
+        })
     }
 
     pub fn stop_for_shutdown(&self) -> Result<(), TerminalError> {
-        self.stop_matching(None)
-    }
-
-    fn stop_matching(&self, id: Option<u32>) -> Result<(), TerminalError> {
-        self.access(|session| {
-            if id.is_some() && session.as_ref().map(|running| running.id) != id {
-                return Err(error("notRunning", "Terminal session is unavailable"));
+        self.access(|records| {
+            let mut first_error = None;
+            for record in records.values_mut() {
+                if let Err(error) = record.stop() {
+                    first_error.get_or_insert(error);
+                }
             }
-            if let Some(running) = session.as_mut() {
-                running.pty.stop().map_err(|e| error("stopFailed", e))?;
-                *session = None;
-                self.0.changed.notify_waiters();
-            }
-            Ok(())
+            first_error.map_or(Ok(()), Err)
         })
     }
 
@@ -426,6 +641,159 @@ mod tests {
         assert_eq!(session.current_id().unwrap(), Some(current));
         session.resize(current, 101, 31).unwrap();
         session.stop(current).unwrap();
+    }
+
+    #[test]
+    fn named_and_manual_terminals_replay_and_restart_independently() {
+        fn launch(marker: &str) -> LaunchRequest {
+            let temp_dir = std::env::temp_dir();
+            if cfg!(windows) {
+                let script = format!("[Console]::WriteLine('{marker}'); $null = Read-Host 'continue'; [Console]::WriteLine('ack-{marker}'); $null = Read-Host 'finish'");
+                request(
+                    "powershell.exe",
+                    &["-NoProfile", "-Command", &script],
+                    &temp_dir,
+                )
+            } else {
+                let script = format!("printf '%s\\n' '{marker}'; read -r value; printf '%s\\n' 'ack-{marker}'; read -r value");
+                request("/bin/sh", &["-c", &script], &temp_dir)
+            }
+        }
+        fn read_until(session: &Session, process_id: u32, marker: &str) -> String {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let mut output = Vec::new();
+            let mut cursor = 0;
+            loop {
+                let frame = session.snapshot(process_id, cursor).unwrap();
+                cursor = frame.next_cursor.parse().unwrap();
+                output.extend(frame.output);
+                let text = String::from_utf8_lossy(&output);
+                if text.contains(marker) {
+                    return text.into_owned();
+                }
+                assert!(Instant::now() < deadline, "No {marker} in {text:?}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        let sessions = Session::default();
+        sessions.watch_background_exits().unwrap();
+        let first = sessions
+            .create(launch("alpha-marker"), Some("Alpha".into()), None)
+            .unwrap();
+        let second = sessions
+            .create(launch("bravo-marker"), Some("Bravo".into()), None)
+            .unwrap();
+        let manual = sessions
+            .create(launch("manual-marker"), None, Some(second.id))
+            .unwrap();
+        let alpha = first.process_id.unwrap();
+        let bravo = second.process_id.unwrap();
+        let manual_process = manual.process_id.unwrap();
+        let alpha_read = sessions.begin_read(alpha).unwrap();
+        let bravo_read = sessions.begin_read(bravo).unwrap();
+        assert!(sessions.is_current_read(alpha, alpha_read.sequence));
+        assert!(sessions.is_current_read(bravo, bravo_read.sequence));
+        assert!(!Arc::ptr_eq(&alpha_read.changed, &bravo_read.changed));
+        sessions.cancel_read(alpha).unwrap();
+        let remounted = sessions.begin_read(alpha).unwrap();
+        assert!(!sessions.is_current_read(alpha, alpha_read.sequence));
+        assert!(sessions.is_current_read(alpha, remounted.sequence));
+        assert!(sessions.is_current_read(bravo, bravo_read.sequence));
+        for (id, marker) in [
+            (alpha, "alpha-marker"),
+            (bravo, "bravo-marker"),
+            (manual_process, "manual-marker"),
+        ] {
+            for _ in 0..2 {
+                let text = read_until(&sessions, id, marker);
+                assert_eq!(text.matches(marker).count(), 1);
+                for other in ["alpha-marker", "bravo-marker", "manual-marker"] {
+                    assert!(marker == other || !text.contains(other));
+                }
+            }
+        }
+        let alpha_manual = sessions
+            .create(launch("alpha-manual-end"), None, Some(first.id))
+            .unwrap();
+        let restarted = sessions.restart(first.id, 80, 24).unwrap();
+        assert_eq!(restarted.id, first.id);
+        assert_ne!(restarted.process_id, first.process_id);
+        assert!(!sessions.is_current_read(alpha, remounted.sequence));
+        assert!(sessions.is_current_read(bravo, bravo_read.sequence));
+        assert!(sessions
+            .write(alpha_manual.process_id.unwrap(), "stale")
+            .is_err());
+        assert_eq!(
+            sessions.write(alpha, "stale").unwrap_err().code,
+            "notRunning"
+        );
+        assert_eq!(
+            sessions.snapshot(alpha, 0).err().unwrap().code,
+            "notRunning"
+        );
+        read_until(&sessions, restarted.process_id.unwrap(), "alpha-marker");
+        let enter = if cfg!(windows) { "\r\n" } else { "\n" };
+        sessions.write(bravo, enter).unwrap();
+        sessions.write(manual_process, enter).unwrap();
+        read_until(&sessions, bravo, "ack-bravo-marker");
+        read_until(&sessions, manual_process, "ack-manual-marker");
+        sessions.stop(restarted.process_id.unwrap()).unwrap();
+        let records = sessions.list().unwrap();
+        assert!(!records[0].is_running);
+        assert!(records[1].is_running);
+        assert!(records[2].is_running);
+        read_until(&sessions, restarted.process_id.unwrap(), "alpha-marker");
+        sessions.close(manual.id).unwrap();
+        assert_eq!(
+            sessions
+                .list()
+                .unwrap()
+                .iter()
+                .map(|item| item.id)
+                .collect::<Vec<_>>(),
+            vec![first.id, second.id]
+        );
+        assert_eq!(
+            sessions.write(manual_process, "closed").unwrap_err().code,
+            "notRunning"
+        );
+        let closed_with_owner = sessions
+            .create(launch("owner-close-end"), None, Some(second.id))
+            .unwrap();
+        sessions.close(second.id).unwrap();
+        assert_eq!(sessions.list().unwrap().len(), 1);
+        assert!(sessions
+            .write(closed_with_owner.process_id.unwrap(), "closed")
+            .is_err());
+        let natural = sessions
+            .create(launch("background-owner"), None, None)
+            .unwrap();
+        let background_manual = sessions
+            .create(launch("background-manual"), None, Some(natural.id))
+            .unwrap();
+        let process_id = natural.process_id.unwrap();
+        // Observe the state directly. A list request would itself refresh exit status.
+        read_until(&sessions, process_id, "background-owner");
+        sessions.write(process_id, enter).unwrap();
+        read_until(&sessions, process_id, "ack-background-owner");
+        sessions.write(process_id, enter).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let observed = sessions
+                .access(|records| {
+                    Ok(
+                        records[&natural.id].running.as_ref().unwrap().exit_code == Some(0)
+                            && !records.contains_key(&background_manual.id),
+                    )
+                })
+                .unwrap();
+            if observed {
+                break;
+            }
+            assert!(Instant::now() < deadline, "background owner was not reaped");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        sessions.stop_for_shutdown().unwrap();
     }
 
     #[test]

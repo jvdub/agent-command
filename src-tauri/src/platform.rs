@@ -1,4 +1,4 @@
-use crate::features::sessions::{LaunchRequest, Session, Snapshot, TerminalError};
+use crate::features::sessions::{LaunchRequest, Session, SessionSummary, Snapshot, TerminalError};
 use serde::Serialize;
 use std::{error::Error, fs, io, path::PathBuf};
 use tauri::{Manager, WebviewWindowBuilder};
@@ -143,8 +143,56 @@ pub fn terminal_defaults(app: tauri::AppHandle) -> Result<TerminalDefaults, Stri
 pub async fn terminal_start(
     session: tauri::State<'_, Session>,
     request: LaunchRequest,
-) -> Result<u32, TerminalError> {
-    terminal_task(&session, move |session| session.start(request)).await
+    label: Option<String>,
+) -> Result<SessionSummary, TerminalError> {
+    terminal_task(&session, move |session| {
+        session.create(request, label, None)
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn terminal_open_manual(
+    session: tauri::State<'_, Session>,
+    app: tauri::AppHandle,
+    owner_id: u32,
+    cols: u16,
+    rows: u16,
+) -> Result<SessionSummary, TerminalError> {
+    let defaults =
+        terminal_defaults(app).map_err(|e| crate::features::sessions::error("defaultShell", e))?;
+    let request = LaunchRequest {
+        program: defaults.program,
+        args: Vec::new(),
+        directory: String::new(),
+        cols,
+        rows,
+    };
+    terminal_task(&session, move |session| {
+        session.create(request, None, Some(owner_id))
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn terminal_restart(
+    session: tauri::State<'_, Session>,
+    id: u32,
+    cols: u16,
+    rows: u16,
+) -> Result<SessionSummary, TerminalError> {
+    terminal_task(&session, move |session| session.restart(id, cols, rows)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn terminal_close(
+    session: tauri::State<'_, Session>,
+    id: u32,
+) -> Result<(), TerminalError> {
+    terminal_task(&session, move |session| session.close(id)).await
 }
 
 #[tauri::command]
@@ -173,8 +221,10 @@ pub async fn terminal_resize(
 
 #[tauri::command]
 #[specta::specta]
-pub fn terminal_current(session: tauri::State<'_, Session>) -> Result<Option<u32>, TerminalError> {
-    session.current_id()
+pub async fn terminal_list(
+    session: tauri::State<'_, Session>,
+) -> Result<Vec<SessionSummary>, TerminalError> {
+    terminal_task(&session, Session::list).await
 }
 
 #[tauri::command]
@@ -187,34 +237,53 @@ pub async fn terminal_read(
     output: tauri::ipc::Channel<Snapshot>,
 ) -> Result<(), TerminalError> {
     use crate::features::sessions::error;
-    if window.label() != "main" {
-        return Err(error(
-            "invalidWindow",
-            "Terminal output belongs to the main window",
-        ));
-    }
+    assert_terminal_window(&window)?;
     let cursor = cursor.parse().map_err(|e| error("invalidCursor", e))?;
     let read = terminal_task(&session, move |session| session.begin_read(session_id)).await?;
+    let sequence = read.sequence;
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(1);
     loop {
         // Register before taking a snapshot so writes racing this invocation wake it.
-        let changed = session.changed().notified();
+        let changed = read.changed.notified();
         let frame = terminal_task(&session, move |session| {
-            session.snapshot(session_id, cursor)
+            let frame = session.snapshot(session_id, cursor)?;
+            if !session.is_current_read(session_id, sequence) {
+                return Err(error("streamReplaced", "A newer terminal reader took over"));
+            }
+            Ok(frame)
         })
         .await?;
-        if !session.is_current_read(read) {
-            return Err(error("streamReplaced", "A newer terminal reader took over"));
-        }
         if tokio::time::Instant::now() >= deadline
             || !frame.output.is_empty()
             || frame.resync
             || frame.exit_code.is_some()
+            || frame.stopped
         {
             return output.send(frame).map_err(|e| error("streamClosed", e));
         }
         let _ = tokio::time::timeout_at(deadline, changed).await;
     }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn terminal_cancel_read(
+    session: tauri::State<'_, Session>,
+    window: tauri::WebviewWindow,
+    session_id: u32,
+) -> Result<(), TerminalError> {
+    assert_terminal_window(&window)?;
+    terminal_task(&session, move |session| session.cancel_read(session_id)).await
+}
+
+fn assert_terminal_window(window: &tauri::WebviewWindow) -> Result<(), TerminalError> {
+    if window.label() == "main" {
+        return Ok(());
+    }
+    Err(crate::features::sessions::error(
+        "invalidWindow",
+        "Terminal output belongs to the main window",
+    ))
 }
 
 #[tauri::command]

@@ -22,7 +22,7 @@ try {
     } else {
         $app = (Resolve-Path -LiteralPath $Binary).Path
         $process = Start-Process -FilePath $app @startOptions
-        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+        $deadline = [DateTime]::UtcNow.AddSeconds($(if ($Stream) { 45 } else { 30 }))
     }
     $markerName = if ($Stream) { 'terminal-stream-ready' } else { 'webview-ready' }
     $marker = Join-Path $profile $markerName
