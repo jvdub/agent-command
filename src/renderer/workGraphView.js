@@ -108,7 +108,8 @@ function renderWorkGraphInspector(inspector, initiative) {
   </div>`;
 }
 
-function createWorkGraphView({ agenticApp, activateView, onOpenSession = null, onOpenLinkedSession = null, setStatus }) {
+function createWorkGraphView(options) {
+  const { agenticApp, activateView, onOpenSession, onOpenLinkedSession, onInspect, setStatus } = options;
   const view = document.querySelector("#work-graph-view");
   const workspace = view.querySelector(".work-graph-workspace");
   const canvas = document.querySelector("#work-graph-canvas");
@@ -176,6 +177,10 @@ function createWorkGraphView({ agenticApp, activateView, onOpenSession = null, o
     selectedNodeId = nodeId;
     renderCurrent();
     inspector.innerHTML = renderWorkGraphInspector(current.inspector, current.initiative);
+    if (onInspect) {
+      const links = inspector.querySelector(".work-graph-session-links");
+      if (links) await onInspect(links, current, interact, () => showInitiative(current.initiative.id));
+    }
   }
 
   async function showInitiative(initiativeId) {

@@ -1,4 +1,7 @@
-use crate::features::work_graph::{GraphCommand, GraphError, GraphQuery, GraphResult, WorkGraph};
+use crate::features::{
+    sessions::Session,
+    work_graph::{GraphCommand, GraphError, GraphQuery, GraphResult, WorkGraph},
+};
 use std::{path::PathBuf, sync::Mutex};
 use tauri::{Manager, WebviewWindow};
 
@@ -32,7 +35,10 @@ async fn graph_task(
             .map_err(|_| GraphError::Unavailable("Work Graph unavailable.".into()))?;
         let graph = match guard.as_mut() {
             Some(graph) => graph,
-            None => guard.insert(WorkGraph::open(&state.directory)?),
+            None => guard.insert(WorkGraph::open(
+                &state.directory,
+                window.state::<Session>().inner().clone(),
+            )?),
         };
         operation(graph)
     })

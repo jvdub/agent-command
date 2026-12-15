@@ -46,7 +46,7 @@ impl GraphNode {
             ..Default::default()
         }
     }
-    fn touch(&mut self, now: &str) -> Result<(), String> {
+    pub(super) fn touch(&mut self, now: &str) -> Result<(), String> {
         self.updated_at = now.into();
         self.revision = self
             .revision

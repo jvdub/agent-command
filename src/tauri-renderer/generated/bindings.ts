@@ -116,9 +116,9 @@ export type GraphChanged_Serialize = {
 
 export type GraphCommand = GraphCommand_Serialize | GraphCommand_Deserialize;
 
-export type GraphCommand_Deserialize = { type: "createInitiative"; input: CreateGraph_Deserialize } | { type: "applyAction"; initiativeId: string; expectedRevision: number; nodeId: string; actionId: string; input: GraphInput_Deserialize } | { type: "updateViewState"; initiativeId: string; expectedRevision: number; viewState: GraphViewPatch_Deserialize } | { type: "archiveInitiative"; initiativeId: string; expectedRevision: number };
+export type GraphCommand_Deserialize = { type: "createInitiative"; input: CreateGraph_Deserialize } | { type: "applyAction"; initiativeId: string; expectedRevision: number; nodeId: string; actionId: string; input: GraphInput_Deserialize } | { type: "linkSession"; initiativeId: string; expectedRevision: number; nodeId: string; sessionId: number; sessionKey: string } | { type: "updateViewState"; initiativeId: string; expectedRevision: number; viewState: GraphViewPatch_Deserialize } | { type: "archiveInitiative"; initiativeId: string; expectedRevision: number };
 
-export type GraphCommand_Serialize = { type: "createInitiative"; input: CreateGraph_Serialize } | { type: "applyAction"; initiativeId: string; expectedRevision: number; nodeId: string; actionId: string; input: GraphInput_Serialize } | { type: "updateViewState"; initiativeId: string; expectedRevision: number; viewState: GraphViewPatch_Serialize } | { type: "archiveInitiative"; initiativeId: string; expectedRevision: number };
+export type GraphCommand_Serialize = { type: "createInitiative"; input: CreateGraph_Serialize } | { type: "applyAction"; initiativeId: string; expectedRevision: number; nodeId: string; actionId: string; input: GraphInput_Serialize } | { type: "linkSession"; initiativeId: string; expectedRevision: number; nodeId: string; sessionId: number; sessionKey: string } | { type: "updateViewState"; initiativeId: string; expectedRevision: number; viewState: GraphViewPatch_Serialize } | { type: "archiveInitiative"; initiativeId: string; expectedRevision: number };
 
 export type GraphEdge = GraphEdge_Serialize | GraphEdge_Deserialize;
 
@@ -187,6 +187,7 @@ export type GraphInput_Serialize = {
 export type GraphInspector = GraphInspector_Serialize | GraphInspector_Deserialize;
 
 export type GraphInspector_Deserialize = {
+	sessions: LinkedSession_Deserialize[],
 	node: GraphNode_Deserialize,
 	meaning: string,
 	risks: { [key in string]: GraphRisk },
@@ -199,6 +200,7 @@ export type GraphInspector_Deserialize = {
 };
 
 export type GraphInspector_Serialize = {
+	sessions: LinkedSession_Serialize[],
 	node: GraphNode_Serialize,
 	meaning: string,
 	risks: { [key in string]: GraphRisk },
@@ -223,6 +225,7 @@ export type GraphNode = GraphNode_Serialize | GraphNode_Deserialize;
 export type GraphNodeData = GraphNodeData_Serialize | GraphNodeData_Deserialize;
 
 export type GraphNodeData_Deserialize = {
+	sessionKeys?: string[] | null,
 	desiredOutcome?: string | null,
 	capabilities?: string[] | null,
 	deliveryCapability?: string | null,
@@ -236,6 +239,7 @@ export type GraphNodeData_Deserialize = {
 };
 
 export type GraphNodeData_Serialize = {
+	sessionKeys: string[] | null,
 	desiredOutcome: string | null,
 	capabilities: string[] | null,
 	deliveryCapability: string | null,
@@ -452,6 +456,26 @@ export type LaunchRequest_Serialize = {
 	rows: number,
 };
 
+export type LinkedSession = LinkedSession_Serialize | LinkedSession_Deserialize;
+
+export type LinkedSessionState = "running" | "stopped" | "missing";
+
+export type LinkedSession_Deserialize = {
+	sessionId?: number | null,
+	sessionKey: string,
+	label: string,
+	role: string,
+	state: LinkedSessionState,
+};
+
+export type LinkedSession_Serialize = {
+	sessionId: number | null,
+	sessionKey: string,
+	label: string,
+	role: string,
+	state: LinkedSessionState,
+};
+
 export type ProfilePreferences = ProfilePreferences_Serialize | ProfilePreferences_Deserialize;
 
 export type ProfilePreferences_Deserialize = {
@@ -475,6 +499,7 @@ export type SessionSummary = SessionSummary_Serialize | SessionSummary_Deseriali
 
 export type SessionSummary_Deserialize = {
 	id: number,
+	sessionKey: string,
 	processId?: number | null,
 	label: string,
 	ownerId?: number | null,
@@ -484,6 +509,7 @@ export type SessionSummary_Deserialize = {
 
 export type SessionSummary_Serialize = {
 	id: number,
+	sessionKey: string,
 	processId: number | null,
 	label: string,
 	ownerId: number | null,

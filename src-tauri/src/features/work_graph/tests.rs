@@ -4,7 +4,7 @@ use std::fs;
 
 fn fixture() -> (tempfile::TempDir, WorkGraph) {
     let dir = tempfile::tempdir().unwrap();
-    let mut store = WorkGraph::open(dir.path()).unwrap();
+    let mut store = WorkGraph::open(dir.path(), Session::default()).unwrap();
     let result=store.dispatch(serde_json::from_value(json!({"type":"createInitiative","input":{"title":" Test ","desiredOutcome":"Better feedback"}})).unwrap()).unwrap();
     assert_eq!(result.event.unwrap().revision, 1);
     assert_eq!(result.initiative.unwrap().title, "Test");
@@ -37,7 +37,10 @@ fn graph_round_trips_with_inspector_relationships_and_selection() {
     };
     let before = store.query(query.clone()).unwrap();
     drop(store);
-    let reloaded = WorkGraph::open(dir.path()).unwrap().query(query).unwrap();
+    let reloaded = WorkGraph::open(dir.path(), Session::default())
+        .unwrap()
+        .query(query)
+        .unwrap();
     assert_eq!(
         serde_json::to_value(before).unwrap(),
         serde_json::to_value(&reloaded).unwrap()
@@ -172,7 +175,7 @@ fn risk_snapshot_and_delivery_reconfiguration_preserve_links() {
             expected_revision: 5,
         })
         .unwrap();
-    let graph = WorkGraph::open(dir.path()).unwrap();
+    let graph = WorkGraph::open(dir.path(), Session::default()).unwrap();
     assert!(graph
         .query(GraphQuery::List {
             include_archived: false
@@ -204,8 +207,30 @@ fn typed_failures_distinguish_stale_edits_and_invalid_storage() {
 
     fs::write(&store.path, b"{").unwrap();
     assert!(matches!(
-        WorkGraph::open(dir.path()),
+        WorkGraph::open(dir.path(), Session::default()),
         Err(GraphError::InvalidDocument(_))
     ));
     assert_eq!(fs::read(store.path).unwrap(), b"{");
+}
+
+#[test]
+fn reused_numeric_handle_cannot_resolve_or_link_the_old_session() {
+    let (_directory, mut store) = fixture();
+    let graph = &mut store.document.initiatives[0];
+    let node = "initiative-1-outcome";
+    let summary = |key| {
+        serde_json::from_value::<SessionSummary>(json!({
+            "id": 7, "sessionKey": key, "label": "Shell", "isRunning": false
+        }))
+        .unwrap()
+    };
+    graph
+        .link_session(node, 7, "old", &[summary("old")], "1")
+        .unwrap();
+    let replacement = [summary("replacement")];
+    assert!(graph
+        .link_session(node, 7, "old", &replacement, "2")
+        .is_err());
+    let resolved = graph.inspect(node, &replacement).unwrap();
+    assert_eq!(resolved.sessions[0].session_id, None);
 }

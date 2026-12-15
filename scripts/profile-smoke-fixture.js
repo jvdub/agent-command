@@ -96,6 +96,38 @@
     }
   }
 
+  async function checkSessionLink(write) {
+    const beta = (await invoke("terminal_list")).find((record) => record.label === "Profile beta");
+    const ready = () => find("#graph-dialog").open && !find("#work-graph-view").hasAttribute("aria-busy");
+    const link = (state) => waitFor(() => ready() &&
+      find(`.work-graph-linked-session[data-session-id="${beta.id}"][data-state="${state}"]`), state + " graph link");
+    if (write) {
+      const picker = await waitFor(() => ready() && find("#graph-session-picker"), "graph session picker");
+      picker.value = String(beta.id);
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+      find("#graph-link-session").click();
+    }
+    const stopped = await link("stopped");
+    if (write) return;
+    const selected = () => !find("#graph-dialog").open && !find("#terminal-sessions").disabled &&
+      find("#terminal-sessions").value === String(beta.id);
+    stopped.click();
+    await waitFor(() => selected() && find("#native-status").textContent === "Stopped", "open restored session");
+    find("#terminal-restart").click();
+    await waitFor(async () => selected() && (await invoke("terminal_list")).some(
+      (record) => record.id === beta.id && record.sessionKey === beta.sessionKey && record.isRunning
+    ), "restart linked session");
+    find("#work-graph-switch").click();
+    (await link("running")).click();
+    await waitFor(() => selected() && find("#native-status").textContent === "Running", "open running session");
+    find("#terminal-close").click();
+    await waitFor(async () => !find("#terminal-sessions").disabled &&
+      !(await invoke("terminal_list")).some((record) => record.id === beta.id), "close linked session");
+    await create("Profile beta");
+    find("#work-graph-switch").click();
+    await waitFor(() => ready() && find('.work-graph-linked-session[data-state="missing"]:disabled')
+      && !find(".work-graph-linked-session[data-session-id]"), "missing session after same-label replacement");
+  }
   async function checkGraph(write) {
     const ready = () => !find("#work-graph-view").hasAttribute("aria-busy");
     find("#work-graph-switch").click();
@@ -153,6 +185,7 @@
       if (agenticProfileSmokePhase === "write") await writeProfile();
       else await restoreProfile(agenticProfileSmokePhase === "restore");
       await checkGraph(agenticProfileSmokePhase === 'write');
+      await checkSessionLink(agenticProfileSmokePhase === "write");
       await invoke("health", { diagnostic: "profile-smoke-ready" });
     } catch (error) {
       await invoke("health", { diagnostic: `profile-smoke-error: ${String(error)}` });

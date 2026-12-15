@@ -49,6 +49,7 @@ pub struct SavedSession {
 #[serde(rename_all = "camelCase")]
 pub struct SessionMetadata {
     pub id: u32,
+    pub key: Option<super::SessionKey>,
     pub label: String,
     pub launch: LaunchRequest,
     pub exit_code: Option<u32>,
@@ -245,6 +246,7 @@ mod tests {
             sessions: vec![SavedSession {
                 metadata: SessionMetadata {
                     id: 7,
+                    key: Some([7; 16]),
                     label: "Project shell".into(),
                     launch: LaunchRequest {
                         agent: true,
@@ -259,6 +261,41 @@ mod tests {
                 history: MARKER.into(),
             }],
         }
+    }
+
+    #[test]
+    fn assigns_legacy_identity_once_and_rejects_ambiguous_keys() {
+        use super::super::Session;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut legacy = snapshot();
+        legacy.sessions[0].metadata.key = None;
+        Store::open(dir.path().into(), false)
+            .unwrap()
+            .save(legacy)
+            .unwrap();
+        let sessions = Session::default();
+        sessions.open_profile(dir.path().into(), false).unwrap();
+        let key = sessions.named_sessions().unwrap()[0].session_key.clone();
+        sessions.persist_profile().unwrap();
+        drop(sessions);
+
+        let restored = Session::default();
+        restored.open_profile(dir.path().into(), false).unwrap();
+        assert_eq!(restored.named_sessions().unwrap()[0].session_key, key);
+        drop(restored);
+
+        let mut ambiguous = snapshot();
+        let mut second = snapshot().sessions.remove(0);
+        second.metadata.id = 8;
+        ambiguous.sessions.push(second);
+        Store::open(dir.path().into(), false)
+            .unwrap()
+            .save(ambiguous)
+            .unwrap();
+        assert!(Session::default()
+            .open_profile(dir.path().into(), false)
+            .is_err());
     }
 
     #[test]

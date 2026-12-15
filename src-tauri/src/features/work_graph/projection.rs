@@ -72,7 +72,11 @@ impl Initiative {
             ..Default::default()
         }
     }
-    pub(super) fn inspect(&self, id: &str) -> Result<GraphInspector, String> {
+    pub(super) fn inspect(
+        &self,
+        id: &str,
+        sessions: &[SessionSummary],
+    ) -> Result<GraphInspector, String> {
         let node = self
             .nodes
             .iter()
@@ -115,6 +119,7 @@ impl Initiative {
             "Start the next ready delivery capability".into()
         };
         Ok(GraphInspector {
+            sessions: node.linked_sessions(sessions),
             node: node.clone(),
             meaning: node.summary.clone(),
             risks: self.risks.clone(),

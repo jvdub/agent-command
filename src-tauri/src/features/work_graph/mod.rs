@@ -1,10 +1,14 @@
 //! Profile-local Work Graph. The caller serializes commands within the profile lock.
+mod links;
 mod model;
 mod mutation;
 mod projection;
 #[cfg(test)]
 mod tests;
-use crate::infrastructure::json_file;
+use crate::{
+    features::sessions::{Session, SessionSummary},
+    infrastructure::json_file,
+};
 pub use model::*;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -45,10 +49,11 @@ struct Document {
 pub struct WorkGraph {
     path: PathBuf,
     document: Document,
+    sessions: Session,
 }
 
 impl WorkGraph {
-    pub fn open(profile_dir: &Path) -> Result<Self, GraphError> {
+    pub fn open(profile_dir: &Path, sessions: Session) -> Result<Self, GraphError> {
         let path = profile_dir.join("work-graphs.json");
         let document = json_file::read::<Document>(&path)
             .map_err(|error| match error.kind() {
@@ -74,7 +79,17 @@ impl WorkGraph {
             }
             g.validate().map_err(GraphError::InvalidDocument)?;
         }
-        Ok(Self { path, document })
+        Ok(Self {
+            path,
+            document,
+            sessions,
+        })
+    }
+
+    fn named_sessions(&self) -> Result<Vec<SessionSummary>, GraphError> {
+        self.sessions
+            .named_sessions()
+            .map_err(|_| GraphError::Unavailable("Session list unavailable.".into()))
     }
 
     pub fn query(&self, request: GraphQuery) -> Result<GraphResult, GraphError> {
@@ -103,7 +118,10 @@ impl WorkGraph {
             .iter()
             .find(|g| g.id == id)
             .ok_or("Initiative not found.")?;
-        let inspector = node.map(|id| graph.inspect(&id)).transpose()?;
+        let inspector = match node {
+            Some(id) => Some(graph.inspect(&id, &self.named_sessions()?)?),
+            None => None,
+        };
         Ok(GraphResult {
             inspector,
             ..graph.result()
@@ -142,6 +160,31 @@ impl WorkGraph {
                 let g = candidate.edit(&initiative_id, expected_revision)?;
                 let (node, message) = g.apply(&node_id, &action_id, input, &now)?;
                 (g, Some(node), message)
+            }
+            GraphCommand::LinkSession {
+                initiative_id,
+                expected_revision,
+                node_id,
+                session_id,
+                session_key,
+            } => {
+                let g = candidate.edit(&initiative_id, expected_revision)?;
+                g.link_session(
+                    &node_id,
+                    session_id,
+                    &session_key,
+                    &self.named_sessions()?,
+                    &now,
+                )?;
+                // A freshly created or upgraded session must be durable before its link.
+                self.sessions
+                    .persist_profile()
+                    .map_err(|_| GraphError::Storage("Unable to save linked session.".into()))?;
+                (
+                    g,
+                    Some(node_id),
+                    "Session linked to Work Graph node.".into(),
+                )
             }
             GraphCommand::UpdateViewState {
                 initiative_id,

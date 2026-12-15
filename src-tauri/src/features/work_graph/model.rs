@@ -1,3 +1,4 @@
+use super::links::LinkedSession;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::collections::BTreeMap;
@@ -40,6 +41,13 @@ pub enum GraphCommand {
         node_id: String,
         action_id: String,
         input: GraphInput,
+    },
+    LinkSession {
+        initiative_id: String,
+        expected_revision: u32,
+        node_id: String,
+        session_id: u32,
+        session_key: String,
     },
     UpdateViewState {
         initiative_id: String,
@@ -87,7 +95,7 @@ model! {
  GraphModule {id:String,kind:String,version:u32,region:String,root_node_id:String}
  GraphNode {id:String,module_id:String,kind:String,capability:String,title:String,summary:String,state:String,revision:u32,
  parent_id:Option<String>,data:GraphNodeData,created_at:String,updated_at:String}
- GraphNodeData {desired_outcome:Option<String>,capabilities:Option<Vec<String>>,delivery_capability:Option<String>,
+ GraphNodeData {session_keys:Option<Vec<String>>,desired_outcome:Option<String>,capabilities:Option<Vec<String>>,delivery_capability:Option<String>,
  product_bet_node_id:Option<String>,target_customer:Option<String>,rationale:Option<String>,success_measures:Option<Vec<String>>,
  accepted_uncertainty:Option<String>,source_revision:Option<u32>,risk_snapshot:Option<BTreeMap<String,GraphRisk>>}
  GraphEdge {id:String,from:String,to:String,relation:String,data:Option<GraphSequence>}
@@ -99,7 +107,7 @@ model! {
  GraphProjection {id:String,revision:u32,regions:Vec<GraphRegion>,nodes:Vec<GraphNode>,edges:Vec<GraphEdge>,attention:Vec<GraphAttention>,view_state:GraphView}
  GraphRegion {id:String,title:String,order:u32,modules:Vec<String>}
  GraphAttention {id:String,kind:String,priority:String,label:String,node_id:Option<String>}
- GraphInspector {node:GraphNode,meaning:String,risks:BTreeMap<String,GraphRisk>,unknowns:Vec<String>,suggested_move:String,
+ GraphInspector {sessions:Vec<LinkedSession>,node:GraphNode,meaning:String,risks:BTreeMap<String,GraphRisk>,unknowns:Vec<String>,suggested_move:String,
  actions:Vec<GraphAction>,inputs:Vec<GraphEdge>,outputs:Vec<GraphEdge>,history:Vec<GraphHistory>}
  GraphAction {id:String,label:String,kind:String,requires_input:bool,warning:Option<String>}
 }

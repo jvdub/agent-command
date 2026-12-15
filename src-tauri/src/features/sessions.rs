@@ -2,9 +2,10 @@ use crate::infrastructure::diagnostics::{
     Diagnostics, Event, EventSink, FailureKind, LogWorker, Operation,
 };
 use crate::infrastructure::pty::Pty;
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use portable_pty::PtySize;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -84,7 +85,18 @@ impl ProfileRetry {
     }
 }
 
+// Numeric handles can be reused after closing the last session and relaunching.
+// Only this key identifies a named session across profile lifetimes.
+pub(crate) type SessionKey = [u8; 16];
+
+fn new_session_key() -> std::io::Result<SessionKey> {
+    let mut key = [0u8; 16];
+    getrandom::fill(&mut key).map_err(|_| std::io::Error::other("Session identity unavailable"))?;
+    Ok(key)
+}
+
 struct Record {
+    key: SessionKey,
     label: String,
     owner_id: Option<u32>,
     launch: LaunchRequest,
@@ -95,12 +107,14 @@ struct Record {
 
 #[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(Deserialize))]
 pub struct SessionSummary {
     pub(crate) id: u32,
+    pub(crate) session_key: String,
     pub(crate) process_id: Option<u32>,
-    label: String,
+    pub(crate) label: String,
     owner_id: Option<u32>,
-    is_running: bool,
+    pub(crate) is_running: bool,
     exit_code: Option<u32>,
 }
 
@@ -122,6 +136,7 @@ impl Record {
     fn summary(&self, id: u32) -> SessionSummary {
         SessionSummary {
             id,
+            session_key: URL_SAFE_NO_PAD.encode(self.key),
             process_id: self.running.as_ref().map(|running| running.id),
             label: self.label.clone(),
             owner_id: self.owner_id,
@@ -349,9 +364,14 @@ impl Session {
         let mut store = Store::open(directory.clone(), protection_enabled)?;
         let snapshot = store.load()?;
         let mut restored = BTreeMap::new();
+        let mut keys = HashSet::new();
         for SavedSession { metadata, history } in snapshot.sessions {
             let id = metadata.id;
-            if id == 0 || id == u32::MAX || restored.contains_key(&id) {
+            let key = match metadata.key {
+                Some(key) => key,
+                None => new_session_key()?,
+            };
+            if id == 0 || id == u32::MAX || restored.contains_key(&id) || !keys.insert(key) {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::InvalidData,
                     "Invalid stored session ID",
@@ -360,6 +380,7 @@ impl Session {
             restored.insert(
                 id,
                 Record {
+                    key,
                     label: metadata.label,
                     owner_id: None,
                     launch: metadata.launch,
@@ -492,6 +513,7 @@ impl Session {
                 sessions.push(SavedSession {
                     metadata: SessionMetadata {
                         id,
+                        key: Some(record.key),
                         label: record.label.clone(),
                         launch: record.launch.clone(),
                         exit_code: record.summary(id).exit_code,
@@ -572,6 +594,7 @@ impl Session {
                 }
                 request.directory.clone_from(&owner.launch.directory);
             }
+            let key = new_session_key().map_err(|e| error("launchFailed", e))?;
             let running = self.launch(&request, None)?;
             let id = running.id;
             let prefix = if owner_id.is_some() {
@@ -584,6 +607,7 @@ impl Session {
                 .filter(|label| !label.is_empty())
                 .unwrap_or_else(|| format!("{prefix} {id}"));
             let record = Record {
+                key,
                 label,
                 owner_id,
                 launch: request,
@@ -607,6 +631,10 @@ impl Session {
     ) -> Result<Running, TerminalError> {
         let diagnostics = self.0.diagnostics.get().cloned().unwrap_or_default();
         let size = terminal_size(request.cols, request.rows)?;
+        // Launch is serialized by the records lock. Never wrap into a live handle.
+        if self.0.next_id.load(Ordering::Relaxed) >= u32::MAX - 1 {
+            return Err(error("launchFailed", "Terminal handles exhausted"));
+        }
         let directory = Path::new(&request.directory);
         if !directory.is_absolute() || !directory.is_dir() {
             return Err(error(
@@ -671,6 +699,12 @@ impl Session {
             output,
             exit_code: None,
         })
+    }
+
+    pub(crate) fn named_sessions(&self) -> Result<Vec<SessionSummary>, TerminalError> {
+        let mut sessions = self.list()?;
+        sessions.retain(|session| session.owner_id.is_none());
+        Ok(sessions)
     }
 
     pub fn list(&self) -> Result<Vec<SessionSummary>, TerminalError> {
@@ -1082,6 +1116,12 @@ mod tests {
         let alpha = first.process_id.unwrap();
         let bravo = second.process_id.unwrap();
         let manual_process = manual.process_id.unwrap();
+        let named = sessions.named_sessions().unwrap();
+        assert_eq!(named.len(), 2);
+        assert_eq!(named[0].id, first.id);
+        assert_eq!(named[0].label, "Alpha");
+        assert!(named[0].is_running);
+        assert_ne!(named[0].session_key, named[1].session_key);
         assert!(sessions.agent_directory(alpha).is_some());
         assert!(sessions.agent_directory(bravo).is_none());
         assert!(sessions.agent_directory(manual_process).is_none());
@@ -1113,6 +1153,10 @@ mod tests {
             .unwrap();
         let restarted = sessions.restart(first.id, 80, 24).unwrap();
         assert_eq!(restarted.id, first.id);
+        assert_eq!(
+            sessions.named_sessions().unwrap()[0].session_key,
+            named[0].session_key
+        );
         assert_ne!(restarted.process_id, first.process_id);
         assert!(sessions.agent_directory(alpha).is_none());
         assert!(sessions
