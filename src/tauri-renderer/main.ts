@@ -6,10 +6,12 @@ import "./terminal.css";
 import { TERMINAL_OPTIONS } from "../renderer/constants.js";
 import { createDesktopControls } from "./desktopControls";
 import { createWorkspaceBrowser } from "./workspaceBrowser";
+import { mountWorkGraph } from "./workGraph";
 import { editorLinks } from "./editorLink";
 import { getNativeHealth, nativeProfile, nativeTerminal } from "./native";
 import type { SessionSummary_Serialize as SessionSummary } from "./generated/bindings";
 
+mountWorkGraph();
 const workspace = createWorkspaceBrowser(() => terminal.focus());
 const mount = document.querySelector<HTMLElement>("#terminal");
 const status = document.querySelector<HTMLElement>("#native-status");

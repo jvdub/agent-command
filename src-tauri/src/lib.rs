@@ -49,6 +49,8 @@ pub fn run() {
 fn ipc() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::new().commands(tauri_specta::collect_commands![
         platform::health,
+        platform::graph::graph_query,
+        platform::graph::graph_dispatch,
         platform::workspace::workspace_pick,
         platform::workspace::workspace_list,
         platform::workspace::git_changes,

@@ -9,6 +9,7 @@ use tauri::{Manager, WebviewWindowBuilder};
 
 pub mod desktop;
 mod desktop_links;
+pub mod graph;
 pub mod workspace;
 
 pub struct Profile {
@@ -38,7 +39,8 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
         && std::env::var("AGENTIC_COMMAND_DISABLE_HISTORY_PROTECTION")
             .is_ok_and(|value| value == "1");
     app.state::<Session>()
-        .open_profile(profile_directory, !disable_protection)?;
+        .open_profile(profile_directory.clone(), !disable_protection)?;
+    app.manage(graph::GraphState::new(profile_directory));
     let window = app
         .config()
         .app

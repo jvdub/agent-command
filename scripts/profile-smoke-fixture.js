@@ -1,6 +1,6 @@
 // Injected only in a native-smoke app with an isolated profile.
 (() => {
-  const deadline = Date.now() + 20000;
+  const deadline = Date.now() + 30000;
   const invoke = (...args) => window.__TAURI_INTERNALS__.invoke(...args);
   const marker = "private-terminal-profile-fixture";
   const find = (selector) => document.querySelector(selector);
@@ -11,7 +11,7 @@
       if (value) return value;
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
-    throw new Error(`Timed out waiting for ${label}`);
+    throw new Error(`Timed out waiting for ${label} ${find("#graph-error")?.textContent || ""}`);
   }
 
   function screen() {
@@ -96,11 +96,63 @@
     }
   }
 
+  async function checkGraph(write) {
+    const ready = () => !find("#work-graph-view").hasAttribute("aria-busy");
+    find("#work-graph-switch").click();
+    if (write) {
+      await waitFor(() => ready() && find("#initiative-title-input")?.getClientRects().length, "graph form");
+      find("#initiative-title-input").value = "Reduce setup abandonment";
+      find("#initiative-outcome-input").value = "Teams complete setup";
+      find("#initiative-form").requestSubmit();
+      const action = await waitFor(() => ready() && find('[data-work-action="explore.add-evidence"]'), "evidence action");
+      find("[data-work-action-title]").value = "Setup interviews";
+      action.click();
+      await waitFor(() => ready() && find("#work-graph-canvas").textContent.includes("Setup interviews"), "added evidence");
+      find("[data-work-risk-level]").value = "high";
+      find("[data-work-risk-dimension]").value = "value";
+      find("[data-work-action-summary]").value = "Unclear permissions";
+      find('[data-work-action="explore.record-risk"]').click();
+      await waitFor(() => ready() && find("#work-graph-attention-list").textContent.includes("High value risk"), "risk assessment");
+      find("[data-work-action-title]").value = "Guided setup";
+      find("[data-work-action-summary]").value = "Explain permissions";
+      find("[data-work-target-customer]").value = "New teams";
+      find("[data-work-success-measures]").value = "Fewer support calls";
+      find("[data-work-accepted-uncertainty]").value = "Provider differences";
+      find('[data-work-action="explore.form-bet"]').click();
+      await waitFor(() => ready() && find("#work-graph-canvas").textContent.includes("Guided setup"), "product bet");
+      find('#work-graph-canvas [data-work-node-id="initiative-1-delivery"]').click();
+      const save = await waitFor(() => ready() && find('[data-work-action="delivery.configure"]'), "delivery configuration");
+      save.click();
+    }
+    await waitFor(() => ready() && find("#work-graph-canvas")?.textContent.includes("Setup interviews"), "graph evidence");
+    await waitFor(() => ready() && find(".work-graph-node.selected")?.dataset.workNodeId === "initiative-1-delivery"
+      && ["Implement", "Verify"].every((title) => find("#work-graph-canvas").textContent.includes(title)), "saved delivery path");
+    if (write) {
+      await new Promise((resolve) => setTimeout(resolve, 3500));
+      if (find("#work-graph-switch").getAttribute("aria-pressed") !== "true") throw new Error("Lost graph workspace");
+    }
+    const query = { type: "initiative", initiativeId: "initiative-1" };
+    const read = async () => (await invoke("graph_query", { query })).initiative;
+    const graph = await read();
+    const evidence = graph.nodes.find((node) => node.title === "Setup interviews");
+    if (!evidence || !graph.edges.some(({ from, to }) => from === "initiative-1-outcome" && to === evidence.id)) {
+      throw new Error("Missing graph evidence relationship");
+    }
+    const command = {
+      type: "applyAction", initiativeId: graph.id, expectedRevision: graph.revision,
+      nodeId: "missing", actionId: "explore.add-evidence", input: { title: "Invalid" },
+    };
+    const rejected = await invoke("graph_dispatch", { command }).then(() => false, () => true);
+    if (!rejected || JSON.stringify(graph) !== JSON.stringify(await read())) {
+      throw new Error("Invalid graph action changed the initiative");
+    }
+  }
   window.addEventListener("DOMContentLoaded", async () => {
     try {
       await waitFor(() => !find("#terminal-start").disabled, "terminal initialization");
       if (agenticProfileSmokePhase === "write") await writeProfile();
       else await restoreProfile(agenticProfileSmokePhase === "restore");
+      await checkGraph(agenticProfileSmokePhase === 'write');
       await invoke("health", { diagnostic: "profile-smoke-ready" });
     } catch (error) {
       await invoke("health", { diagnostic: `profile-smoke-error: ${String(error)}` });

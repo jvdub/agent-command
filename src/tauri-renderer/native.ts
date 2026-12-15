@@ -1,4 +1,5 @@
 import { Channel } from "@tauri-apps/api/core";
+import type { GraphCommand_Deserialize, GraphQuery_Deserialize } from "./generated/bindings";
 import { commands, type LaunchRequest, type ProfileTheme, type Snapshot_Deserialize } from "./generated/bindings";
 
 async function unwrap<T>(result: Promise<{ status: "ok"; data: T } | { status: "error"; error: unknown }>): Promise<T> {
@@ -32,6 +33,11 @@ export const nativeGit = {
   changes: (id: number) => unwrap(commands.gitChanges(id)),
   target: (id: number, process: number) => unwrap(commands.gitTarget(id, process)),
   send: (id: number, process: number, input: string) => unwrap(commands.gitSend(id, process, input)),
+};
+
+export const nativeGraph = {
+  queryWorkGraph: (query: GraphQuery_Deserialize) => unwrap(commands.graphQuery(query)),
+  dispatchWorkGraph: (command: GraphCommand_Deserialize) => unwrap(commands.graphDispatch(command)),
 };
 
 export const nativeDesktop = {

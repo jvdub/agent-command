@@ -10,6 +10,7 @@
       <div class="panel-header terminal-header">
         <h1>Main Agent Terminal</h1>
         <p id="native-status" class="status-meta" role="status">Connecting…</p>
+        <button id="work-graph-switch" type="button" aria-haspopup="dialog" aria-controls="graph-dialog" aria-pressed="false">Work Graph</button>
         <button id="workspace-pick" type="button">Open folder</button>
         <button id="workspace-toggle" type="button" aria-controls="workspace-browser" aria-expanded="false" hidden>Files</button>
         <button id="terminal-launcher" type="button" aria-expanded="false" aria-controls="terminal-launch">New session</button>
@@ -74,6 +75,35 @@
         <section id="workspace-editor" aria-label="File editor" hidden></section>
       </div>
     </main>
+    <dialog id="graph-dialog" aria-label="Work Graph">
+      <section id="work-graph-view" class="work-graph-view hidden">
+        <header class="work-graph-view-header">
+          <div>
+            <p class="eyebrow">Work Graph</p>
+            <h2 id="work-graph-title">Initiatives</h2>
+            <p id="work-graph-meta" class="status-meta"></p>
+          </div>
+          <button id="sessions-switch" type="button">Back to sessions</button>
+        </header>
+        <p id="graph-error" role="alert"></p>
+        <div class="work-graph-workspace">
+          <aside class="work-graph-attention" aria-label="Initiatives and attention">
+            <form id="initiative-form" class="initiative-form">
+              <label>Initiative<input id="initiative-title-input" placeholder="Improve activation" required /></label>
+              <label>Opportunity, problem, or outcome<textarea id="initiative-outcome-input" rows="3" required></textarea></label>
+              <button type="submit">Create Initiative</button>
+            </form>
+            <div id="initiative-list" class="initiative-list"></div>
+            <h3>Attention</h3>
+            <div id="work-graph-attention-list"></div>
+          </aside>
+          <section class="work-graph-canvas-panel" aria-label="Lifecycle">
+            <div id="work-graph-canvas" class="work-graph-canvas"></div>
+          </section>
+          <aside id="work-graph-inspector" class="work-graph-inspector" aria-label="Selected node"></aside>
+        </div>
+      </section>
+    </dialog>
     <div id="git-playbook-overlay" class="git-playbook-overlay hidden">
       <section
         class="git-playbook-composer"

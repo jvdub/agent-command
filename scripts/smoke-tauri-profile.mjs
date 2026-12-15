@@ -84,7 +84,10 @@ try {
   if (!alpha || Boolean(alpha.protectedHistory) === unavailable) {
     throw new Error("Persisted history did not match protection availability");
   }
+  const graphPath = join(profile, 'work-graphs.json');
+  const graph = await readFile(graphPath, 'utf8');
   await launch(unavailable ? "restore-unprotected" : "restore");
+  if (graph !== await readFile(graphPath, 'utf8')) throw new Error('Graph changed across restart');
   await verifyDiagnostics();
   console.log(`Relaunch restored stopped sessions and preferences with history protection ${unavailable ? "unavailable" : "available"}`);
 } finally {

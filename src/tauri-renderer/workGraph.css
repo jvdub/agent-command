@@ -1,0 +1,52 @@
+#graph-dialog {
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 16px;
+  border: none;
+  background: var(--panel-solid);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+#graph-error:empty {
+  display: none;
+}
+
+#graph-error {
+  color: var(--danger);
+}
+
+#graph-dialog .work-graph-view-header > div {
+  max-height: 20vh;
+  overflow: auto;
+}
+
+#graph-dialog .work-graph-view-header button {
+  flex-shrink: 0;
+}
+
+#graph-dialog .work-graph-canvas {
+  min-height: 0;
+}
+
+#graph-dialog .button-row {
+  flex-wrap: wrap;
+}
+
+#graph-dialog .work-graph-region {
+  height: max-content;
+}
+
+#graph-dialog .work-graph-action-inputs,
+#graph-dialog .work-graph-capabilities {
+  min-inline-size: 0;
+}
+
+@media (max-width: 1100px) {
+  #graph-dialog .work-graph-workspace {
+    grid-template-rows: max-content 60vh max-content;
+  }
+}

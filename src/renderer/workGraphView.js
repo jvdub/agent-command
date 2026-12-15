@@ -52,7 +52,10 @@ function renderWorkGraphInspector(inspector, initiative) {
   const sessions = inspector.sessions?.length
     ? inspector.sessions.map((link) => `<button type="button" class="secondary work-graph-linked-session" data-session-id="${escapeHtml(link.sessionId)}">Open ${escapeHtml(link.role)} session</button>`).join("")
     : '<p class="status-meta">No linked sessions.</p>';
-  const history = inspector.history?.slice(-8).reverse().map((event) => `<li><span>${escapeHtml(event.message)}</span><time>${escapeHtml(event.at)}</time></li>`).join("") || "";
+  const history = inspector.history?.slice(-8).reverse().map((event) => {
+    const at = /^\d{13}$/.test(event.at) ? new Date(Number(event.at)).toLocaleString() : event.at;
+    return `<li><span>${escapeHtml(event.message)}</span><time>${escapeHtml(at)}</time></li>`;
+  }).join("") || "";
   const proposals = (inspector.proposals || []).filter((proposal) => proposal.status === "pending").map((proposal) => {
     const changes = proposal.changes || {};
     const learning = [
@@ -63,7 +66,9 @@ function renderWorkGraphInspector(inspector, initiative) {
     ].join("");
     return `<article class="work-graph-proposal"><h4>${escapeHtml(proposal.title)}</h4><p><strong>Desired outcome:</strong> ${escapeHtml(changes.desiredOutcome)}</p><p><strong>Target customer:</strong> ${escapeHtml(changes.targetCustomer)}</p><ul>${learning}</ul></article>`;
   }).join("");
-  const actions = (inspector.actions || []).map((action) => `<button type="button" class="${action.kind === "session" ? "" : "secondary"}" data-work-action="${escapeHtml(action.id)}">${escapeHtml(action.label)}</button>`).join("");
+  const actions = (inspector.actions || [])
+    .filter((action) => action.id !== "delivery.configure")
+    .map((action) => `<button type="button" class="${action.kind === "session" ? "" : "secondary"}" data-work-action="${escapeHtml(action.id)}">${escapeHtml(action.label)}</button>`).join("");
   const capabilities = node.kind === "delivery"
     ? `<fieldset class="work-graph-capabilities"><legend>Delivery capabilities</legend>${["shape", "spec", "tickets", "implement", "verify", "accept"].map((capability) => `<label><input type="checkbox" value="${capability}" ${node.data?.capabilities?.includes(capability) ? "checked" : ""} ${["implement", "verify"].includes(capability) ? "disabled" : ""}> ${escapeHtml(capability)}</label>`).join("")}<button type="button" class="secondary" data-work-action="delivery.configure">Save path</button></fieldset>`
     : "";
@@ -84,6 +89,9 @@ function renderWorkGraphInspector(inspector, initiative) {
   const sessionPurpose = node.kind === "outcome"
     ? "Assess this opportunity collaboratively and propose evidence, assumptions, unknowns, risks, and the smallest useful discovery moves."
     : `Work on ${node.title} in service of ${initiative.desiredOutcome}`;
+  const purposeInput = inspector.actions?.some((action) => action.kind === "session")
+    ? `<label class="work-graph-purpose"><span>Session purpose</span><textarea data-work-session-purpose rows="3" placeholder="What should this session accomplish?">${escapeHtml(sessionPurpose)}</textarea></label>`
+    : "";
   return `<div class="work-graph-inspector-content">
     <p class="eyebrow">${escapeHtml(node.kind)}</p>
     <h2>${escapeHtml(node.title)}</h2>
@@ -94,14 +102,15 @@ function renderWorkGraphInspector(inspector, initiative) {
     ${capabilities}
     ${exploreInputs}
     ${proposals ? `<section><h3>Contribution proposal</h3>${proposals}</section>` : ""}
-    <section><h3>Actions</h3><label class="work-graph-purpose"><span>Session purpose</span><textarea data-work-session-purpose rows="3" placeholder="What should this session accomplish?">${escapeHtml(sessionPurpose)}</textarea></label><div class="button-row">${actions}</div></section>
-    <section><h3>Sessions</h3><div class="work-graph-session-links">${sessions}</div></section>
+    ${actions ? `<section><h3>Actions</h3>${purposeInput}<div class="button-row">${actions}</div></section>` : ""}
+    ${inspector.sessions ? `<section><h3>Sessions</h3><div class="work-graph-session-links">${sessions}</div></section>` : ""}
     <section><h3>History</h3>${history ? `<ol class="work-graph-history">${history}</ol>` : '<p class="status-meta">No node history yet.</p>'}</section>
   </div>`;
 }
 
-function createWorkGraphView({ agenticApp, activateView, onOpenSession, onOpenLinkedSession, onOpenLegacyRun, setStatus }) {
+function createWorkGraphView({ agenticApp, activateView, onOpenSession = null, onOpenLinkedSession = null, setStatus }) {
   const view = document.querySelector("#work-graph-view");
+  const workspace = view.querySelector(".work-graph-workspace");
   const canvas = document.querySelector("#work-graph-canvas");
   const inspector = document.querySelector("#work-graph-inspector");
   const initiativeList = document.querySelector("#initiative-list");
@@ -115,6 +124,23 @@ function createWorkGraphView({ agenticApp, activateView, onOpenSession, onOpenLi
   let current = null;
   let selectedNodeId = null;
   let active = false;
+
+  // A selection writes view state, which also advances the revision for the next action.
+  async function interact(operation) {
+    if (view.getAttribute("aria-busy") === "true") return;
+    view.setAttribute("aria-busy", "true");
+    workspace.inert = true;
+    const error = view.querySelector("[role=alert]");
+    if (error) error.textContent = "";
+    try {
+      await operation();
+    } catch (error) {
+      setStatus("Error", error?.message || String(error));
+    } finally {
+      workspace.inert = false;
+      view.removeAttribute("aria-busy");
+    }
+  }
 
   async function refreshList() {
     const result = await agenticApp.queryWorkGraph({ type: "list" });
@@ -140,15 +166,16 @@ function createWorkGraphView({ agenticApp, activateView, onOpenSession, onOpenLi
   async function selectNode(nodeId) {
     if (!current || !nodeId) return;
     const selectionChanged = current.initiative.viewState?.selectedNodeId !== nodeId;
+    const next = await agenticApp.queryWorkGraph({ type: "inspect", initiativeId: current.initiative.id, nodeId });
+    if (selectionChanged) {
+      const result = await agenticApp.dispatchWorkGraph({ type: "updateViewState", initiativeId: next.initiative.id, expectedRevision: next.initiative.revision, viewState: { selectedNodeId: nodeId } });
+      next.initiative = result.initiative;
+      next.projection = result.projection;
+    }
+    current = next;
     selectedNodeId = nodeId;
-    current = await agenticApp.queryWorkGraph({ type: "inspect", initiativeId: current.initiative.id, nodeId });
     renderCurrent();
     inspector.innerHTML = renderWorkGraphInspector(current.inspector, current.initiative);
-    if (selectionChanged) {
-      const result = await agenticApp.dispatchWorkGraph({ type: "updateViewState", initiativeId: current.initiative.id, expectedRevision: current.initiative.revision, viewState: { selectedNodeId } });
-      current.initiative = result.initiative;
-      current.projection = result.projection;
-    }
   }
 
   async function showInitiative(initiativeId) {
@@ -161,8 +188,8 @@ function createWorkGraphView({ agenticApp, activateView, onOpenSession, onOpenLi
 
   async function show(initiativeId = null) {
     active = true;
-    activateView();
     view.classList.remove("hidden");
+    activateView();
     await refreshList();
     const target = initiativeId || current?.initiative?.id || initiatives[0]?.id;
     if (target) await showInitiative(target);
@@ -184,7 +211,7 @@ function createWorkGraphView({ agenticApp, activateView, onOpenSession, onOpenLi
       input.capabilities = [...inspector.querySelectorAll(".work-graph-capabilities input:checked")].map((control) => control.value);
     } else if (/^explore\.add-/u.test(actionId)) {
       const actionTitle = inspector.querySelector("[data-work-action-title]")?.value.trim();
-      if (!actionTitle) return;
+      if (!actionTitle) return setStatus("Error", "Enter a title for this action.");
       input = { title: actionTitle, summary: inspector.querySelector("[data-work-action-summary]")?.value.trim() || "" };
     } else if (actionId === "explore.record-risk") {
       input = {
@@ -202,51 +229,45 @@ function createWorkGraphView({ agenticApp, activateView, onOpenSession, onOpenLi
         acceptedUncertainty: inspector.querySelector("[data-work-accepted-uncertainty]")?.value.trim() || "",
       };
     }
-    try {
-      const result = await agenticApp.dispatchWorkGraph({ type: "applyAction", actionId, initiativeId: current.initiative.id, nodeId: node.id, expectedRevision: current.initiative.revision, input });
-      current = { initiative: result.initiative, projection: result.projection, inspector: null };
-      if (result.session) await onOpenSession(result.session, { initiativeId: current.initiative.id, nodeId: node.id });
-      else await selectNode(node.id);
-      await refreshList();
-    } catch (error) {
-      setStatus("Error", error.message || "Unable to apply Work Graph action");
-    }
+    const result = await agenticApp.dispatchWorkGraph({ type: "applyAction", actionId, initiativeId: current.initiative.id, nodeId: node.id, expectedRevision: current.initiative.revision, input });
+    current = { initiative: result.initiative, projection: result.projection, inspector: null };
+    if (result.session && onOpenSession) await onOpenSession(result.session, { initiativeId: current.initiative.id, nodeId: node.id });
+    else await selectNode(node.id);
+    await refreshList();
   }
 
   initiativeList.addEventListener("click", (event) => {
     const button = event.target.closest("[data-initiative-id]");
-    if (button) void showInitiative(button.dataset.initiativeId);
+    if (button) void interact(() => showInitiative(button.dataset.initiativeId));
   });
   canvas.addEventListener("click", (event) => {
     const button = event.target.closest("[data-work-node-id]");
-    if (button) void selectNode(button.dataset.workNodeId);
+    if (button) void interact(() => selectNode(button.dataset.workNodeId));
   });
   attentionList.addEventListener("click", (event) => {
     const button = event.target.closest("[data-work-node-id]");
-    if (button) void selectNode(button.dataset.workNodeId);
+    if (button) void interact(() => selectNode(button.dataset.workNodeId));
   });
   inspector.addEventListener("click", (event) => {
     const action = event.target.closest("[data-work-action]");
-    if (action) void applyAction(action.dataset.workAction);
+    if (action) void interact(() => applyAction(action.dataset.workAction));
     const session = event.target.closest("[data-session-id]");
-    if (session) void onOpenLinkedSession(session.dataset.sessionId, { initiativeId: current.initiative.id, nodeId: selectedNodeId });
+    if (session && onOpenLinkedSession) void interact(() => onOpenLinkedSession(session.dataset.sessionId, { initiativeId: current.initiative.id, nodeId: selectedNodeId }));
   });
-  createForm.addEventListener("submit", async (event) => {
+  createForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    try {
+    void interact(async () => {
       const result = await agenticApp.dispatchWorkGraph({ type: "createInitiative", input: { title: titleInput.value, desiredOutcome: outcomeInput.value } });
       createForm.reset();
       await showInitiative(result.initiative.id);
-    } catch (error) {
-      setStatus("Error", error.message || "Unable to create Initiative");
-    }
+    });
   });
-  agenticApp.onWorkGraphChanged((event) => {
+  agenticApp.onWorkGraphChanged?.((event) => {
     if (active && current?.initiative?.id === event.initiativeId) void showInitiative(event.initiativeId);
     else void refreshList();
   });
 
-  return { hide, isActive: () => active, refreshList, show, showInitiative };
+  return { hide, isActive: () => active, refreshList, show: (id = null) => interact(() => show(id)), showInitiative };
 }
 
 export { createWorkGraphView, renderWorkGraphCanvas, renderWorkGraphInspector };
