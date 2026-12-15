@@ -40,6 +40,12 @@
   }
 
   async function writeProfile() {
+    const { directory } = await invoke("terminal_defaults");
+    const failure = await invoke("terminal_start", {
+      request: { program: "missing-diagnostic-fixture-06ad7344", args: [], directory, cols: 80, rows: 24 },
+      label: "Private diagnostic label",
+    }).then(() => null, (error) => error);
+    if (failure?.code !== "launchFailed") throw new Error("Expected a structured launch failure");
     const alpha = await create("Profile alpha");
     const windows = find("#terminal-program").value === "powershell.exe";
     const input = windows
@@ -47,7 +53,8 @@
       : "printf '%s%s\\n' private-terminal- profile-fixture\n";
     await invoke("terminal_input", { sessionId: alpha.processId, input });
     await waitFor(() => screen().includes(marker), "private terminal output");
-    await create("Profile beta");
+    const beta = await create("Profile beta");
+    await invoke("terminal_stop", { sessionId: beta.processId });
     const picker = find("#terminal-sessions");
     picker.value = String(alpha.id);
     picker.dispatchEvent(new Event("change"));

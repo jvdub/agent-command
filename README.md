@@ -2,6 +2,8 @@
 
 ## Tauri development preview
 
+The preview keeps two local diagnostic logs of up to 1 MiB each in the application profile, named `agentic-command.log` and `agentic-command.log.1`. They record startup, session lifecycle, terminal request failures and shutdown using timestamps, event names, session IDs, exit codes and error categories. Logging is best-effort, so a busy or unavailable disk can cause events to be dropped.
+
 Install Node.js 22, stable Rust, and the [Tauri 2 system prerequisites](https://v2.tauri.app/start/prerequisites/) for native Windows or Linux. Install the preview dependencies with `npm ci --ignore-scripts` and run `npm run tauri:dev`. Create and switch between named shells, each with its own working directory. Enter launch arguments as a JSON array of strings. A manual terminal uses its owning session's working directory and closes when the owner stops, restarts, closes, or exits. On Linux, process cleanup requires a kernel with pidfd support and covers processes in the terminal's OS session. On Windows, each shell starts inside a Job Object that also owns its descendants.
 
 Run `npm run tauri:build` for a standalone binary under `src-tauri/target/release`. On Windows, use `pwsh -File scripts/smoke-tauri-host.ps1 -Binary <path>` for the standalone smoke test and `pwsh -File scripts/smoke-tauri-host.ps1 -Dev` for development mode. On Linux, use `bash scripts/smoke-tauri-host.sh --binary <path>` and `bash scripts/smoke-tauri-host.sh --dev`. The Linux harness starts its own D-Bus session and Xvfb display. Both harnesses use a unique temporary application profile.

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -22,6 +22,7 @@ async function launch(phase) {
     env: {
       ...process.env,
       AGENTIC_COMMAND_SMOKE_PROFILE: profile,
+      AGENTIC_REDACTION_TEST: "private-diagnostic-environment",
       AGENTIC_COMMAND_PROFILE_SMOKE: phase,
       AGENTIC_COMMAND_DISABLE_HISTORY_PROTECTION: unavailable ? "1" : "0",
     },
@@ -51,6 +52,24 @@ async function launch(phase) {
   }
 }
 
+async function verifyDiagnostics() {
+  const files = (await readdir(profile)).filter((name) => /^agentic-command\.log(?:\.\d+)?$/.test(name));
+  const contents = (await Promise.all(files.map((file) => readFile(join(profile, file), "utf8")))).join("");
+  for (const marker of [
+    "private-diagnostic-environment", "private-terminal-profile-fixture",
+    "missing-diagnostic-fixture-06ad7344", "Private diagnostic label", "Profile alpha",
+  ]) {
+    if (contents.includes(marker)) throw new Error("Sensitive diagnostic content persisted");
+  }
+  const events = contents.trim().split("\n").map((line) => JSON.parse(line));
+  for (const kind of ["startup", "session_started", "session_launch_failed", "session_stopped", "shutdown"]) {
+    if (!events.some(({ event }) => event === kind)) throw new Error(`Missing diagnostic event ${kind}`);
+  }
+  if (!events.some(({ event, operation, reason }) => event === "ipc_failed" && operation === "start" && reason)) {
+    throw new Error("Missing structured IPC failure");
+  }
+}
+
 try {
   await launch("write");
   const json = await readFile(join(profile, "sessions.json"), "utf8");
@@ -66,6 +85,7 @@ try {
     throw new Error("Persisted history did not match protection availability");
   }
   await launch(unavailable ? "restore-unprotected" : "restore");
+  await verifyDiagnostics();
   console.log(`Relaunch restored stopped sessions and preferences with history protection ${unavailable ? "unavailable" : "available"}`);
 } finally {
   await rm(profile, { recursive: true, force: true, maxRetries: 7, retryDelay: 200 });

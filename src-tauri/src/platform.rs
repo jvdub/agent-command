@@ -2,6 +2,7 @@ use crate::features::sessions::{
     LaunchRequest, ProfilePreferences, ProfileTheme, Session, SessionSummary, Snapshot,
     TerminalError,
 };
+use crate::infrastructure::diagnostics::Operation;
 use serde::Serialize;
 use std::{error::Error, fs, io, path::PathBuf};
 use tauri::{Manager, WebviewWindowBuilder};
@@ -191,7 +192,7 @@ pub async fn profile_set_selected(
     session: tauri::State<'_, Session>,
     session_id: Option<u32>,
 ) -> Result<(), TerminalError> {
-    terminal_task(&session, move |session| {
+    terminal_task(&session, Operation::Select, move |session| {
         session.select_for_profile(session_id)
     })
     .await
@@ -212,7 +213,7 @@ pub async fn profile_get_history(
     session: tauri::State<'_, Session>,
     session_id: u32,
 ) -> Result<Vec<u8>, TerminalError> {
-    terminal_task(&session, move |session| {
+    terminal_task(&session, Operation::Profile, move |session| {
         session.restored_history(session_id)
     })
     .await
@@ -237,7 +238,7 @@ pub async fn terminal_start(
     request: LaunchRequest,
     label: Option<String>,
 ) -> Result<SessionSummary, TerminalError> {
-    terminal_task(&session, move |session| {
+    terminal_task(&session, Operation::Start, move |session| {
         session.create(request, label, None)
     })
     .await
@@ -261,7 +262,7 @@ pub async fn terminal_open_manual(
         cols,
         rows,
     };
-    terminal_task(&session, move |session| {
+    terminal_task(&session, Operation::Start, move |session| {
         session.create(request, None, Some(owner_id))
     })
     .await
@@ -275,7 +276,10 @@ pub async fn terminal_restart(
     cols: u16,
     rows: u16,
 ) -> Result<SessionSummary, TerminalError> {
-    terminal_task(&session, move |session| session.restart(id, cols, rows)).await
+    terminal_task(&session, Operation::Restart, move |session| {
+        session.restart(id, cols, rows)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -284,7 +288,7 @@ pub async fn terminal_close(
     session: tauri::State<'_, Session>,
     id: u32,
 ) -> Result<(), TerminalError> {
-    terminal_task(&session, move |session| session.close(id)).await
+    terminal_task(&session, Operation::Close, move |session| session.close(id)).await
 }
 
 #[tauri::command]
@@ -294,7 +298,10 @@ pub async fn terminal_input(
     session_id: u32,
     input: String,
 ) -> Result<(), TerminalError> {
-    terminal_task(&session, move |session| session.write(session_id, &input)).await
+    terminal_task(&session, Operation::Input, move |session| {
+        session.write(session_id, &input)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -305,7 +312,7 @@ pub async fn terminal_resize(
     cols: u16,
     rows: u16,
 ) -> Result<(), TerminalError> {
-    terminal_task(&session, move |session| {
+    terminal_task(&session, Operation::Resize, move |session| {
         session.resize(session_id, cols, rows)
     })
     .await
@@ -316,7 +323,7 @@ pub async fn terminal_resize(
 pub async fn terminal_list(
     session: tauri::State<'_, Session>,
 ) -> Result<Vec<SessionSummary>, TerminalError> {
-    terminal_task(&session, Session::list).await
+    terminal_task(&session, Operation::List, Session::list).await
 }
 
 #[tauri::command]
@@ -331,13 +338,16 @@ pub async fn terminal_read(
     use crate::features::sessions::error;
     assert_terminal_window(&window)?;
     let cursor = cursor.parse().map_err(|e| error("invalidCursor", e))?;
-    let read = terminal_task(&session, move |session| session.begin_read(session_id)).await?;
+    let read = terminal_task(&session, Operation::Read, move |session| {
+        session.begin_read(session_id)
+    })
+    .await?;
     let sequence = read.sequence;
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(1);
     loop {
         // Register before taking a snapshot so writes racing this invocation wake it.
         let changed = read.changed.notified();
-        let frame = terminal_task(&session, move |session| {
+        let frame = terminal_task(&session, Operation::Read, move |session| {
             let frame = session.snapshot(session_id, cursor)?;
             if !session.is_current_read(session_id, sequence) {
                 return Err(error("streamReplaced", "A newer terminal reader took over"));
@@ -365,7 +375,10 @@ pub async fn terminal_cancel_read(
     session_id: u32,
 ) -> Result<(), TerminalError> {
     assert_terminal_window(&window)?;
-    terminal_task(&session, move |session| session.cancel_read(session_id)).await
+    terminal_task(&session, Operation::Read, move |session| {
+        session.cancel_read(session_id)
+    })
+    .await
 }
 
 fn assert_terminal_window(window: &tauri::WebviewWindow) -> Result<(), TerminalError> {
@@ -384,15 +397,21 @@ pub async fn terminal_stop(
     session: tauri::State<'_, Session>,
     session_id: u32,
 ) -> Result<(), TerminalError> {
-    terminal_task(&session, move |session| session.stop(session_id)).await
+    terminal_task(&session, Operation::Stop, move |session| {
+        session.stop(session_id)
+    })
+    .await
 }
 
 async fn terminal_task<T: Send + 'static>(
     session: &Session,
+    operation: Operation,
     task: impl FnOnce(&Session) -> Result<T, TerminalError> + Send + 'static,
 ) -> Result<T, TerminalError> {
-    let session = session.clone();
-    tauri::async_runtime::spawn_blocking(move || task(&session))
+    let worker_session = session.clone();
+    tauri::async_runtime::spawn_blocking(move || task(&worker_session))
         .await
-        .map_err(|error| crate::features::sessions::error("nativeTaskFailed", error))?
+        .map_err(|error| crate::features::sessions::error("nativeTaskFailed", error))
+        .and_then(|result| result)
+        .inspect_err(|failure| session.record_ipc_error(operation, failure))
 }

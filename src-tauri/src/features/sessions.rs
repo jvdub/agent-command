@@ -1,3 +1,6 @@
+use crate::infrastructure::diagnostics::{
+    Diagnostics, Event, EventSink, FailureKind, LogWorker, Operation,
+};
 use crate::infrastructure::pty::Pty;
 use portable_pty::PtySize;
 use serde::{Deserialize, Serialize};
@@ -28,10 +31,14 @@ struct State {
     profile: OnceLock<Mutex<Store>>,
     preferences: Mutex<ProfilePreferences>,
     profile_dirty: AtomicBool,
+    diagnostics: OnceLock<EventSink>,
+    log_worker: Mutex<Option<LogWorker>>,
 }
 
 struct Running {
     pty: Pty,
+    session_id: u32,
+    diagnostics: EventSink,
     id: u32,
     read_sequence: u32,
     changed: Arc<Notify>,
@@ -103,6 +110,9 @@ impl Record {
             if running.is_running() {
                 running.pty.stop().map_err(|e| error("stopFailed", e))?;
                 running.stopped = true;
+                running.diagnostics.emit(Event::SessionStopped {
+                    session_id: running.session_id,
+                });
             }
             running.changed.notify_waiters();
         }
@@ -133,6 +143,10 @@ impl Running {
         if self.is_running() {
             self.exit_code = self.pty.try_exit().map_err(|e| error("waitFailed", e))?;
             if self.exit_code.is_some() {
+                self.diagnostics.emit(Event::SessionExited {
+                    session_id: self.session_id,
+                    exit_code: self.exit_code,
+                });
                 profile_dirty.store(true, Ordering::Release);
                 self.changed.notify_waiters();
             }
@@ -292,12 +306,45 @@ fn terminal_size(cols: u16, rows: u16) -> Result<PtySize, TerminalError> {
 }
 
 impl Session {
+    pub fn record_ipc_error(&self, operation: Operation, failure: &TerminalError) {
+        if let Some(sink) = self.0.diagnostics.get() {
+            let reason = match failure.code {
+                "unknownSession" => FailureKind::NotFound,
+                "invalidWindow" => FailureKind::PermissionDenied,
+                "invalidDirectory" | "invalidSize" | "inputLimit" | "invalidCursor" => {
+                    FailureKind::InvalidRequest
+                }
+                "notRunning" | "shuttingDown" | "launchFailed" => FailureKind::Unavailable,
+                "streamReplaced" => return,
+                _ => FailureKind::Internal,
+            };
+            sink.emit(Event::IpcFailed { operation, reason });
+        }
+    }
+
+    pub fn finish_diagnostics(&self, success: bool) {
+        if let Some(sink) = self.0.diagnostics.get() {
+            sink.emit(if success {
+                Event::Shutdown
+            } else {
+                Event::ShutdownFailed {
+                    reason: FailureKind::Internal,
+                }
+            });
+            if let Ok(mut worker) = self.0.log_worker.lock() {
+                if let Some(worker) = worker.take() {
+                    worker.wait_for_shutdown();
+                }
+            }
+        }
+    }
+
     pub fn open_profile(
         &self,
         directory: PathBuf,
         protection_enabled: bool,
     ) -> std::io::Result<()> {
-        let mut store = Store::open(directory, protection_enabled)?;
+        let mut store = Store::open(directory.clone(), protection_enabled)?;
         let snapshot = store.load()?;
         let mut restored = BTreeMap::new();
         for SavedSession { metadata, history } in snapshot.sessions {
@@ -338,6 +385,13 @@ impl Session {
             .preferences
             .lock()
             .map_err(|_| std::io::Error::other("Preferences unavailable"))? = preferences;
+        if let Ok((sink, worker)) = Diagnostics::new(directory).start() {
+            sink.emit(Event::Startup);
+            let _ = self.0.diagnostics.set(sink);
+            if let Ok(mut slot) = self.0.log_worker.lock() {
+                *slot = Some(worker);
+            }
+        }
         self.0
             .profile
             .set(Mutex::new(store))
@@ -516,7 +570,7 @@ impl Session {
                 }
                 request.directory.clone_from(&owner.launch.directory);
             }
-            let running = self.launch(&request)?;
+            let running = self.launch(&request, None)?;
             let id = running.id;
             let prefix = if owner_id.is_some() {
                 "Manual terminal"
@@ -544,7 +598,12 @@ impl Session {
         })
     }
 
-    fn launch(&self, request: &LaunchRequest) -> Result<Running, TerminalError> {
+    fn launch(
+        &self,
+        request: &LaunchRequest,
+        logical_id: Option<u32>,
+    ) -> Result<Running, TerminalError> {
+        let diagnostics = self.0.diagnostics.get().cloned().unwrap_or_default();
         let size = terminal_size(request.cols, request.rows)?;
         let directory = Path::new(&request.directory);
         if !directory.is_absolute() || !directory.is_dir() {
@@ -554,7 +613,15 @@ impl Session {
             ));
         }
         let (pty, mut reader) = Pty::start(&request.program, &request.args, directory, size)
-            .map_err(|e| error("launchFailed", e))?;
+            .map_err(|e| {
+                let reason = match e.downcast_ref::<std::io::Error>().map(std::io::Error::kind) {
+                    Some(std::io::ErrorKind::NotFound) => FailureKind::NotFound,
+                    Some(std::io::ErrorKind::PermissionDenied) => FailureKind::PermissionDenied,
+                    _ => FailureKind::Unavailable,
+                };
+                diagnostics.emit(Event::SessionLaunchFailed { reason });
+                error("launchFailed", e)
+            })?;
         let output = Arc::new(BufferedOutput::default());
         let worker_output = output.clone();
         let state = Arc::downgrade(&self.0);
@@ -589,8 +656,12 @@ impl Session {
             })
             .map_err(|e| error("readerFailed", e))?;
         let id = self.0.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+        let session_id = logical_id.unwrap_or(id);
+        diagnostics.emit(Event::SessionStarted { session_id });
         Ok(Running {
             pty,
+            diagnostics,
+            session_id,
             id,
             read_sequence: 0,
             changed,
@@ -624,7 +695,7 @@ impl Session {
             let record = records.get_mut(&id).expect("restarted session");
             record.launch.cols = cols;
             record.launch.rows = rows;
-            record.running = Some(self.launch(&record.launch)?);
+            record.running = Some(self.launch(&record.launch, Some(id))?);
             record.restored_history.clear();
             record.restored_exit_code = None;
             self.0.profile_dirty.store(true, Ordering::Release);

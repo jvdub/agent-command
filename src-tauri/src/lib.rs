@@ -34,11 +34,9 @@ pub fn run() {
                 tauri::async_runtime::spawn_blocking(move || {
                     let stopped = session.stop_for_shutdown();
                     let saved = session.persist_profile();
-                    handle.exit(if stopped.is_ok() && saved.is_ok() {
-                        0
-                    } else {
-                        1
-                    });
+                    let success = stopped.is_ok() && saved.is_ok();
+                    session.finish_diagnostics(success);
+                    handle.exit(if success { 0 } else { 1 });
                 });
             }
         }
