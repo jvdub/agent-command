@@ -21,15 +21,19 @@
   async function create(label) {
     find("#terminal-launcher").click();
     const program = find("#terminal-program");
-    if (program.value === "powershell.exe") {
-      find("#terminal-args").value = JSON.stringify([
-        "-NoLogo", "-NoProfile", "-NoExit", "-Command",
-        "Remove-Module PSReadLine -ErrorAction SilentlyContinue",
-      ]);
-    } else {
-      program.value = "/bin/sh";
-      find("#terminal-args").value = '["-i"]';
-    }
+    // Keep the child alive at a stable prompt. Interactive shell startup and
+    // line-editor redraws can repaint the marker after the initial assertion.
+    const windows = program.value === "powershell.exe";
+    if (!windows) program.value = "/bin/sh";
+    const args = windows
+      ? ["-NoLogo", "-NoProfile", "-Command", [
+          "[Console]::WriteLine('profile-input-ready')",
+          "$line = [Console]::ReadLine()",
+          "[Console]::WriteLine('private-terminal-' + $line)",
+          "[void][Console]::ReadLine()",
+        ].join("; ")]
+      : ["-c", "printf 'profile-input-ready\\n'; IFS= read -r line; printf 'private-terminal-%s\\n' \"$line\"; IFS= read -r hold"];
+    find("#terminal-args").value = JSON.stringify(args);
     find("#terminal-label").value = label;
     find("#terminal-start").click();
     return waitFor(async () => {
@@ -48,9 +52,8 @@
     if (failure?.code !== "launchFailed") throw new Error("Expected a structured launch failure");
     const alpha = await create("Profile alpha");
     const windows = find("#terminal-program").value === "powershell.exe";
-    const input = windows
-      ? "[Console]::WriteLine('private-terminal-' + 'profile-fixture')\r\n"
-      : "printf '%s%s\\n' private-terminal- profile-fixture\n";
+    await waitFor(() => screen().includes("profile-input-ready"), "profile input readiness");
+    const input = windows ? "profile-fixture\r" : "profile-fixture\n";
     await invoke("terminal_input", { sessionId: alpha.processId, input });
     await waitFor(() => screen().includes(marker), "private terminal output");
     const beta = await create("Profile beta");
@@ -83,6 +86,10 @@
       throw new Error("Restored theme did not reach the renderer");
     }
     if (available) {
+      const bytes = await invoke("profile_get_history", { sessionId: alpha.id });
+      if (!new TextDecoder().decode(new Uint8Array(bytes)).includes(marker)) {
+        throw new Error("Restored protected history did not contain the output marker");
+      }
       await waitFor(() => screen().includes(marker), "restored terminal output");
     } else if ((await invoke("profile_get_history", { sessionId: alpha.id })).length || screen().includes(marker)) {
       throw new Error("Terminal output was restored without protection");
