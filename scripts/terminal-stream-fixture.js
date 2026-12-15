@@ -22,6 +22,23 @@
     target.dispatchEvent(new KeyboardEvent("keydown", { key, ...modifiers, bubbles: true, cancelable: true }));
   }
 
+  async function verifyWorkspace() {
+    const browser = element("workspace-browser");
+    const tree = element("workspace-tree");
+    element("workspace-pick").click();
+    await waitFor(() => tree.querySelector("summary"), "workspace directory");
+    if (browser.hidden || element("workspace-name").textContent !== "Workspace fixture" ||
+        tree.querySelector("summary").textContent !== "src" || tree.textContent.includes("node_modules")) {
+      throw new Error("Workspace tree did not show the selected and filtered root");
+    }
+    tree.querySelector("summary").click();
+    await waitFor(() => tree.textContent.includes("hello.txt"), "nested workspace file");
+    element("workspace-refresh").click();
+    await waitFor(() => tree.querySelector("summary") && !tree.textContent.includes("hello.txt"), "workspace reload");
+    element("workspace-toggle").click();
+    if (!browser.hidden) throw new Error("Workspace toggle did not hide the tree");
+  }
+
   async function verifyDesktopControls(windows) {
     const launcher = element("terminal-launcher");
     const form = element("terminal-launch");
@@ -275,6 +292,7 @@
         throw new Error(`${error.message}: ${JSON.stringify(readRows().slice(0, 200))}`);
       }
       await verifySessions(windows);
+      await verifyWorkspace();
       await report("terminal-stream-ready");
     } catch (error) {
       await report(`terminal-stream-error: ${String(error)}`);

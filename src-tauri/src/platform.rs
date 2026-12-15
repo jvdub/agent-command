@@ -9,6 +9,7 @@ use tauri::{Manager, WebviewWindowBuilder};
 
 pub mod desktop;
 mod desktop_links;
+pub mod workspace;
 
 pub struct Profile {
     smoke_directory: Option<PathBuf>,

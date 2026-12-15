@@ -5,7 +5,55 @@
 
 #terminal {
   flex: 1;
+  min-width: 0;
   min-height: 0;
+}
+
+.workspace-layout {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 12px;
+}
+
+#workspace-browser {
+  width: min(30%, 320px);
+  overflow: auto;
+  padding-right: 10px;
+  border-right: 1px solid var(--border-strong);
+}
+
+.workspace-heading {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+#workspace-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.workspace-tree,
+.workspace-tree ul {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0;
+  line-height: 1.8;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.workspace-tree ul {
+  margin-left: 12px;
+  border-left: 1px solid var(--border-strong);
+  padding-left: 8px;
+}
+
+.workspace-tree summary {
+  cursor: pointer;
 }
 
 #terminal-launch,

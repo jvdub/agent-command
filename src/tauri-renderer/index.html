@@ -10,6 +10,8 @@
       <div class="panel-header terminal-header">
         <h1>Main Agent Terminal</h1>
         <p id="native-status" class="status-meta" role="status">Connecting…</p>
+        <button id="workspace-pick" type="button">Open folder</button>
+        <button id="workspace-toggle" type="button" aria-controls="workspace-browser" aria-expanded="false" hidden>Files</button>
         <button id="terminal-launcher" type="button" aria-expanded="false" aria-controls="terminal-launch">New session</button>
         <details id="desktop-menu">
           <summary>Terminal menu</summary>
@@ -47,7 +49,17 @@
         <button id="terminal-find-close" type="button">Close find</button>
       </form>
       <p id="desktop-result" class="status-meta" role="status"></p>
-      <div id="terminal" aria-label="Main Agent Terminal"></div>
+      <p id="workspace-error" class="status-meta" role="alert" hidden></p>
+      <div class="workspace-layout">
+        <aside id="workspace-browser" aria-labelledby="workspace-name" hidden>
+          <div class="workspace-heading">
+            <strong id="workspace-name"></strong>
+            <button type="button" id="workspace-refresh">Refresh</button>
+          </div>
+          <div id="workspace-tree"></div>
+        </aside>
+        <div id="terminal" aria-label="Main Agent Terminal"></div>
+      </div>
     </main>
     <script type="module" src="/main.ts"></script>
   </body>

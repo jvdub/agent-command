@@ -18,6 +18,11 @@ export const nativeProfile = {
   history: (sessionId: number) => unwrap(commands.profileGetHistory(sessionId)),
 };
 
+export const nativeWorkspace = {
+  pick: () => unwrap(commands.workspacePick()),
+  list: (id: number, relative: string) => unwrap(commands.workspaceList(id, relative)),
+};
+
 export const nativeDesktop = {
   readClipboard: () => unwrap(commands.desktopReadClipboard()),
   writeClipboard: (text: string) => unwrap(commands.desktopWriteClipboard(text)),

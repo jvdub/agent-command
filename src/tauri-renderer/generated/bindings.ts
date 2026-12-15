@@ -5,6 +5,8 @@ import { invoke as __TAURI_INVOKE, Channel } from "@tauri-apps/api/core";
 /** Commands */
 export const commands = {
 	health: (diagnostic: string | null) => typedError<Health, string>(__TAURI_INVOKE("health", { diagnostic })),
+	workspacePick: () => typedError<SelectedWorkspace | null, WorkspaceError>(__TAURI_INVOKE("workspace_pick")),
+	workspaceList: (id: number, relative: string) => typedError<DirectoryListing, WorkspaceError>(__TAURI_INVOKE("workspace_list", { id, relative })),
 	desktopReadClipboard: () => typedError<string, TerminalError>(__TAURI_INVOKE("desktop_read_clipboard")),
 	desktopWriteClipboard: (text: string) => typedError<null, TerminalError>(__TAURI_INVOKE("desktop_write_clipboard", { text })),
 	desktopOpenUrl: (url: string) => typedError<null, TerminalError>(__TAURI_INVOKE("desktop_open_url", { url })),
@@ -26,6 +28,11 @@ export const commands = {
 };
 
 /* Types */
+export type DirectoryListing = {
+	entries: WorkspaceEntry[],
+	truncated: boolean,
+};
+
 export type Health = {
 	ready: boolean,
 };
@@ -51,6 +58,11 @@ export type ProfilePreferences_Serialize = {
 };
 
 export type ProfileTheme = "system" | "light" | "dark";
+
+export type SelectedWorkspace = {
+	id: number,
+	name: string,
+};
 
 export type SessionSummary = SessionSummary_Serialize | SessionSummary_Deserialize;
 
@@ -99,6 +111,13 @@ export type TerminalError = {
 	code: string,
 	message: string,
 };
+
+export type WorkspaceEntry = {
+	name: string,
+	directory: boolean,
+};
+
+export type WorkspaceError = "selectionExpired" | "invalidPath" | "outsideWorkspace" | "notDirectory" | "unavailable";
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {

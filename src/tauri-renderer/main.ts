@@ -5,9 +5,11 @@ import "../renderer/styles.css";
 import "./terminal.css";
 import { TERMINAL_OPTIONS } from "../renderer/constants.js";
 import { createDesktopControls } from "./desktopControls";
+import { createWorkspaceBrowser } from "./workspaceBrowser";
 import { getNativeHealth, nativeProfile, nativeTerminal } from "./native";
 import type { SessionSummary_Serialize as SessionSummary } from "./generated/bindings";
 
+createWorkspaceBrowser();
 const mount = document.querySelector<HTMLElement>("#terminal");
 const status = document.querySelector<HTMLElement>("#native-status");
 const form = document.querySelector<HTMLFormElement>("#terminal-launch");
