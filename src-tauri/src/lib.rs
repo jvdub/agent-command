@@ -13,6 +13,7 @@ pub fn run() {
     let app = platform::desktop::configure(tauri::Builder::default())
         .plugin(tauri_plugin_dialog::init())
         .manage(features::workspace::Workspace::default())
+        .manage(features::editor::Editor::default())
         .manage(sessions)
         .setup(platform::setup)
         .invoke_handler(ipc().invoke_handler())
@@ -50,6 +51,9 @@ fn ipc() -> tauri_specta::Builder<tauri::Wry> {
         platform::health,
         platform::workspace::workspace_pick,
         platform::workspace::workspace_list,
+        platform::workspace::editor_open,
+        platform::workspace::editor_save,
+        platform::workspace::editor_resolve_link,
         platform::desktop::desktop_read_clipboard,
         platform::desktop::desktop_write_clipboard,
         platform::desktop::desktop_open_url,

@@ -33,6 +33,34 @@
     }
     tree.querySelector("summary").click();
     await waitFor(() => tree.textContent.includes("hello.txt"), "nested workspace file");
+    const file = name => Array.from(tree.querySelectorAll("button")).find(button => button.textContent === name);
+    const editor = element("workspace-editor");
+    const message = () => editor.querySelector("[data-editor-message]")?.textContent;
+    const closeEditor = () => editor.querySelector("[data-editor-close]").click();
+    file("hello.txt").click();
+    await waitFor(() => editor.querySelector(".view-lines")?.textContent.includes("Hello"), "Monaco text");
+    editor.querySelector("textarea").focus();
+    document.execCommand("insertText", false, "Ω");
+    await waitFor(() => message() === "Unsaved changes", "editor input");
+    const confirm = window.confirm;
+    let prompted = false;
+    window.confirm = () => { prompted = true; return false; };
+    try {
+      await report("editor-check-close");
+      await waitFor(() => prompted, "unsaved draft confirmation");
+      if (editor.hidden || message() !== "Unsaved changes") throw new Error("Cancelled close lost the draft");
+    } finally {
+      window.confirm = confirm;
+    }
+    editor.querySelector("[data-editor-save]").click();
+    await waitFor(() => message() === "Saved", "editor save");
+    closeEditor();
+    file("hello.txt").click();
+    await waitFor(() => editor.querySelector(".view-lines")?.textContent.includes("ΩHello"), "saved Unicode");
+    closeEditor();
+    file("check.ts").click();
+    await waitFor(() => editor.querySelector(".squiggly-error"), "TypeScript worker diagnostic");
+    closeEditor();
     element("workspace-refresh").click();
     await waitFor(() => tree.querySelector("summary") && !tree.textContent.includes("hello.txt"), "workspace reload");
     element("workspace-toggle").click();

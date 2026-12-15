@@ -1,6 +1,62 @@
+use crate::features::editor::{self, Editor, EditorError};
 use crate::features::workspace::{DirectoryListing, SelectedWorkspace, Workspace, WorkspaceError};
 use tauri::{Manager, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
+
+async fn editor_task<T: Send + 'static>(
+    window: WebviewWindow,
+    operation: impl FnOnce(&Workspace, &Editor) -> Result<T, EditorError> + Send + 'static,
+) -> Result<T, EditorError> {
+    if window.label() != "main" {
+        return Err(EditorError::Unavailable);
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        operation(&window.state::<Workspace>(), &window.state::<Editor>())
+    })
+    .await
+    .map_err(|_| EditorError::Unavailable)?
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn editor_open(
+    window: WebviewWindow,
+    id: u32,
+    relative: String,
+) -> Result<String, EditorError> {
+    editor_task(window, move |workspace, _| {
+        editor::open_file(workspace, id, &relative)
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn editor_save(
+    window: WebviewWindow,
+    id: u32,
+    relative: String,
+    expected: String,
+    content: String,
+) -> Result<(), EditorError> {
+    editor_task(window, move |workspace, editor| {
+        editor.save_file(workspace, id, &relative, &expected, &content)
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn editor_resolve_link(
+    window: WebviewWindow,
+    id: u32,
+    target: String,
+) -> Result<String, EditorError> {
+    editor_task(window, move |workspace, _| {
+        editor::resolve_link(workspace, id, &target)
+    })
+    .await
+}
 
 #[tauri::command]
 #[specta::specta]
@@ -26,6 +82,8 @@ pub async fn workspace_pick(
                 std::fs::create_dir_all(root.join("node_modules"))
                     .map_err(|_| WorkspaceError::Unavailable)?;
                 std::fs::write(root.join("src/hello.txt"), "Hello")
+                    .map_err(|_| WorkspaceError::Unavailable)?;
+                std::fs::write(root.join("src/check.ts"), "const value: number = 'wrong';")
                     .map_err(|_| WorkspaceError::Unavailable)?;
                 return workspace.select(&root).map(Some);
             }

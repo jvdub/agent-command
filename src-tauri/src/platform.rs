@@ -149,6 +149,11 @@ pub fn health(
             }
             #[cfg(feature = "native-smoke")]
             if profile.streaming_smoke {
+                if diagnostic == "editor-check-close" {
+                    _window
+                        .close()
+                        .map_err(|_| "Could not request window close")?;
+                }
                 if diagnostic == "terminal-stream-ready" {
                     fs::write(directory.join("terminal-stream-ready"), "ready\n")
                         .map_err(|_| "Could not write the terminal stream smoke result")?;

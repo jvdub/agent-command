@@ -29,6 +29,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - run: node --experimental-strip-types --test scripts/test-tauri-desktop-shortcuts.mjs
+      - run: node --experimental-strip-types --test scripts/test-tauri-editor-links.mjs
       - run: npm run tauri:build -- --features native-smoke
       - run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml --lib
       - run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml --lib export_ipc_bindings -- --ignored

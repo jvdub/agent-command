@@ -7,6 +7,9 @@ export const commands = {
 	health: (diagnostic: string | null) => typedError<Health, string>(__TAURI_INVOKE("health", { diagnostic })),
 	workspacePick: () => typedError<SelectedWorkspace | null, WorkspaceError>(__TAURI_INVOKE("workspace_pick")),
 	workspaceList: (id: number, relative: string) => typedError<DirectoryListing, WorkspaceError>(__TAURI_INVOKE("workspace_list", { id, relative })),
+	editorOpen: (id: number, relative: string) => typedError<string, EditorError>(__TAURI_INVOKE("editor_open", { id, relative })),
+	editorSave: (id: number, relative: string, expected: string, content: string) => typedError<null, EditorError>(__TAURI_INVOKE("editor_save", { id, relative, expected, content })),
+	editorResolveLink: (id: number, target: string) => typedError<string, EditorError>(__TAURI_INVOKE("editor_resolve_link", { id, target })),
 	desktopReadClipboard: () => typedError<string, TerminalError>(__TAURI_INVOKE("desktop_read_clipboard")),
 	desktopWriteClipboard: (text: string) => typedError<null, TerminalError>(__TAURI_INVOKE("desktop_write_clipboard", { text })),
 	desktopOpenUrl: (url: string) => typedError<null, TerminalError>(__TAURI_INVOKE("desktop_open_url", { url })),
@@ -32,6 +35,8 @@ export type DirectoryListing = {
 	entries: WorkspaceEntry[],
 	truncated: boolean,
 };
+
+export type EditorError = { workspace: WorkspaceError } | "notFile" | "tooLarge" | "notText" | "changed" | "unavailable";
 
 export type Health = {
 	ready: boolean,

@@ -1,4 +1,6 @@
 import { nativeWorkspace } from "./native";
+import { parseEditorLink } from "./editorLink";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { mountWorkspaceTree } from "./workspaceTree";
 import type { SelectedWorkspace } from "./generated/bindings";
 
@@ -10,6 +12,24 @@ export function createWorkspaceBrowser() {
   const tree = document.querySelector<HTMLElement>("#workspace-tree")!;
   const failure = document.querySelector<HTMLElement>("#workspace-error")!;
   let selected: SelectedWorkspace | null = null;
+  let editor: ReturnType<typeof import("./workspaceEditor").mountWorkspaceEditor> | undefined;
+  let closeGuard: Promise<() => void> | undefined;
+
+  async function openFile(id: number, relative: string, line = 1, column = 1) {
+    try {
+      const { mountWorkspaceEditor } = await import("./workspaceEditor");
+      closeGuard ??= getCurrentWindow().onCloseRequested(event => {
+        if (editor && !editor.close()) event.preventDefault();
+      });
+      await closeGuard;
+      if (id !== selected?.id || pick.disabled) return;
+      editor ??= mountWorkspaceEditor(document.querySelector<HTMLElement>("#workspace-editor")!, nativeWorkspace);
+      await editor.open(id, relative, line, column);
+    } catch {
+      failure.textContent = "Could not load the file editor.";
+      failure.hidden = false;
+    }
+  }
 
   function setVisible(visible: boolean) {
     browser.hidden = !visible;
@@ -21,10 +41,12 @@ export function createWorkspaceBrowser() {
     const { id, name } = selected;
     void mountWorkspaceTree(tree, name, {
       list: (relative) => nativeWorkspace.list(id, relative),
+      openFile: (relative) => void openFile(id, relative),
     });
   }
 
   pick.addEventListener("click", async () => {
+    if (editor && !editor.close()) return;
     pick.disabled = true;
     failure.hidden = true;
     try {
@@ -45,4 +67,21 @@ export function createWorkspaceBrowser() {
   });
   toggle.addEventListener("click", () => setVisible(browser.hidden));
   document.querySelector("#workspace-refresh")!.addEventListener("click", refresh);
+  return async function openLink(target: string) {
+    const location = parseEditorLink(target);
+    if (!location || !selected) {
+      failure.textContent = "Choose the workspace containing this file.";
+      failure.hidden = false;
+      return;
+    }
+    const { id } = selected;
+    try {
+      const relative = await nativeWorkspace.resolveLink(id, location.path);
+      failure.hidden = true;
+      await openFile(id, relative, location.line, location.column);
+    } catch {
+      failure.textContent = "Could not open this link in the selected workspace.";
+      failure.hidden = false;
+    }
+  };
 }

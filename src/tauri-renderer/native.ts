@@ -19,6 +19,11 @@ export const nativeProfile = {
 };
 
 export const nativeWorkspace = {
+  read: (id: number, relative: string) => unwrap(commands.editorOpen(id, relative)),
+  save: async (id: number, relative: string, expected: string, content: string) => {
+    await unwrap(commands.editorSave(id, relative, expected, content));
+  },
+  resolveLink: (id: number, target: string) => unwrap(commands.editorResolveLink(id, target)),
   pick: () => unwrap(commands.workspacePick()),
   list: (id: number, relative: string) => unwrap(commands.workspaceList(id, relative)),
 };

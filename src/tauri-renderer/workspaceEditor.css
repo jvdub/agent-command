@@ -1,0 +1,27 @@
+.workspace-editor:not([hidden]) {
+  flex: 1.5;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+  min-width: 0;
+}
+
+.workspace-editor-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.85rem;
+}
+
+.workspace-editor-bar strong {
+  flex: 1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.workspace-editor-surface {
+  min-width: 0;
+  min-height: 0;
+}

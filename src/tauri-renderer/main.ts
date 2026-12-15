@@ -6,10 +6,11 @@ import "./terminal.css";
 import { TERMINAL_OPTIONS } from "../renderer/constants.js";
 import { createDesktopControls } from "./desktopControls";
 import { createWorkspaceBrowser } from "./workspaceBrowser";
+import { editorLinks } from "./editorLink";
 import { getNativeHealth, nativeProfile, nativeTerminal } from "./native";
 import type { SessionSummary_Serialize as SessionSummary } from "./generated/bindings";
 
-createWorkspaceBrowser();
+const openWorkspaceLink = createWorkspaceBrowser();
 const mount = document.querySelector<HTMLElement>("#terminal");
 const status = document.querySelector<HTMLElement>("#native-status");
 const form = document.querySelector<HTMLFormElement>("#terminal-launch");
@@ -205,6 +206,13 @@ function mountTerminal() {
   fit = new FitAddon();
   terminal.loadAddon(fit);
   terminal.open(mount!);
+  const view = terminal;
+  terminal.registerLinkProvider({
+    provideLinks(row, callback) {
+      const text = view.buffer.active.getLine(row - 1)?.translateToString(true) ?? "";
+      callback(editorLinks(text, row, openWorkspaceLink));
+    },
+  });
   desktop.attachTerminal(terminal);
   terminal.onData(onData);
   terminal.onResize(onResize);
