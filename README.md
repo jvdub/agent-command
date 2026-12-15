@@ -14,6 +14,8 @@ Desktop wrapper for interactive agent CLIs running inside a real pseudo-terminal
 
 The Tauri preview uses a fresh app profile separate from Electron. It saves named session labels, launch programs, arguments, working directories, and preferences in versioned JSON. Sessions reopen as stopped and manual terminals belong to the running app. The bounded terminal output is protected by Windows DPAPI or by a key in an unlocked Linux Secret Service collection. When protection is unavailable, newly captured output is omitted from disk and existing ciphertext is retained for surviving sessions. A full retained-history budget may also leave new histories out of the profile. Treat stored launch arguments as ordinary local metadata.
 
+Open the session launcher with **Ctrl+Shift+N**. With terminal focus, **Ctrl+F** opens Find, **Ctrl+V** pastes from the desktop clipboard, and **Ctrl+C** copies the current selection or interrupts the shell when there is no selection. The Terminal menu and the terminal context menu expose the same copy, paste, and find actions. The theme follows System, Light, or Dark in the desktop profile. A second launch restores the existing desktop window.
+
 With a `native-smoke` build, run `node scripts/smoke-tauri-profile.mjs <binary>` on Windows for the protected relaunch check. On Linux, run it through `bash scripts/with-tauri-test-keyring.sh node scripts/smoke-tauri-profile.mjs <binary>` with GNOME Keyring, D-Bus, and Xvfb installed. Add `--unavailable` to the profile smoke command to test omission of newly captured output. On headless Linux, run that mode under D-Bus and Xvfb.
 
 ## Platform support

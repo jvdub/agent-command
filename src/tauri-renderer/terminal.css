@@ -9,12 +9,46 @@
 }
 
 #terminal-launch,
-#terminal-controls {
+#terminal-controls,
+#terminal-find {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
   gap: 8px;
   padding-block: 8px;
+}
+
+#terminal-launch[hidden],
+#terminal-find[hidden],
+#desktop-result:empty {
+  display: none;
+}
+
+#desktop-menu {
+  position: relative;
+}
+
+.terminal-header {
+  flex-wrap: wrap;
+}
+
+.desktop-menu-actions {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  min-width: max-content;
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  color: var(--text);
+  background: var(--panel-solid);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+}
+
+.desktop-context-actions {
+  position: fixed;
+  right: auto;
 }
 
 #terminal-launch label {

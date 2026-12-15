@@ -5,6 +5,9 @@ import { invoke as __TAURI_INVOKE, Channel } from "@tauri-apps/api/core";
 /** Commands */
 export const commands = {
 	health: (diagnostic: string | null) => typedError<Health, string>(__TAURI_INVOKE("health", { diagnostic })),
+	desktopReadClipboard: () => typedError<string, TerminalError>(__TAURI_INVOKE("desktop_read_clipboard")),
+	desktopWriteClipboard: (text: string) => typedError<null, TerminalError>(__TAURI_INVOKE("desktop_write_clipboard", { text })),
+	desktopOpenUrl: (url: string) => typedError<null, TerminalError>(__TAURI_INVOKE("desktop_open_url", { url })),
 	profileGetPreferences: () => typedError<ProfilePreferences_Serialize, TerminalError>(__TAURI_INVOKE("profile_get_preferences")),
 	profileSetSelected: (sessionId: number | null) => typedError<null, TerminalError>(__TAURI_INVOKE("profile_set_selected", { sessionId })),
 	profileSetTheme: (theme: ProfileTheme) => typedError<null, TerminalError>(__TAURI_INVOKE("profile_set_theme", { theme })),

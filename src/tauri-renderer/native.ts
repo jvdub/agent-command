@@ -18,6 +18,12 @@ export const nativeProfile = {
   history: (sessionId: number) => unwrap(commands.profileGetHistory(sessionId)),
 };
 
+export const nativeDesktop = {
+  readClipboard: () => unwrap(commands.desktopReadClipboard()),
+  writeClipboard: (text: string) => unwrap(commands.desktopWriteClipboard(text)),
+  openUrl: (url: string) => unwrap(commands.desktopOpenUrl(url)),
+};
+
 export const nativeTerminal = {
   defaults: () => unwrap(commands.terminalDefaults()),
   start: (request: LaunchRequest, label: string | null) => unwrap(commands.terminalStart(request, label)),

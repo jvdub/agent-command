@@ -6,6 +6,9 @@ use serde::Serialize;
 use std::{error::Error, fs, io, path::PathBuf};
 use tauri::{Manager, WebviewWindowBuilder};
 
+pub mod desktop;
+mod desktop_links;
+
 pub struct Profile {
     smoke_directory: Option<PathBuf>,
     #[cfg(feature = "native-smoke")]
@@ -47,20 +50,22 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
         .clone()
         .filter(|_| tauri::is_dev());
     let trace_webview = smoke_directory.is_some();
-    let mut builder = WebviewWindowBuilder::from_config(app, window)?.on_navigation(move |url| {
-        let allowed = if let Some(dev_url) = &dev_url {
-            url.origin() == dev_url.origin()
-        } else {
-            matches!(
-                (url.scheme(), url.host_str(), url.port()),
-                ("tauri", Some("localhost"), None) | ("http", Some("tauri.localhost"), None)
-            )
-        };
-        if trace_webview {
-            eprintln!("[host smoke] navigation allowed={allowed} {url}");
-        }
-        allowed
-    });
+    let mut builder = WebviewWindowBuilder::from_config(app, window)?
+        .on_navigation(move |url| {
+            let allowed = if let Some(dev_url) = &dev_url {
+                url.origin() == dev_url.origin()
+            } else {
+                matches!(
+                    (url.scheme(), url.host_str(), url.port()),
+                    ("tauri", Some("localhost"), None) | ("http", Some("tauri.localhost"), None)
+                )
+            };
+            if trace_webview {
+                eprintln!("[host smoke] navigation allowed={allowed} {url}");
+            }
+            allowed
+        })
+        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
     #[cfg(feature = "native-smoke")]
     let streaming_smoke = smoke_directory.is_some()
         && std::env::var("AGENTIC_COMMAND_TERMINAL_STREAM_SMOKE").is_ok_and(|value| value == "1");
@@ -154,6 +159,12 @@ pub fn health(
             return Ok(Health { ready: false });
         }
         eprintln!("[host smoke] health invoked");
+        #[cfg(feature = "native-smoke")]
+        if std::env::var_os("AGENTIC_COMMAND_SINGLE_INSTANCE_SMOKE").is_some() {
+            _window
+                .minimize()
+                .map_err(|_| "Could not minimize the smoke window")?;
+        }
         fs::write(directory.join("webview-ready"), "ready\n")
             .map_err(|_| "Could not write the smoke result")?;
     }

@@ -40,6 +40,7 @@ deadline=$((SECONDS + timeout))
 marker=webview-ready
 if [[ ${AGENTIC_COMMAND_TERMINAL_STREAM_SMOKE:-} == 1 ]]; then
   marker=terminal-stream-ready
+  deadline=$((SECONDS + 45))
 fi
 while ! cmp -s <(printf 'ready\n') "$profile/$marker"; do
   if [[ $marker == terminal-stream-ready && -s "$profile/terminal-stream-error" ]]; then
@@ -58,4 +59,8 @@ while ! cmp -s <(printf 'ready\n') "$profile/$marker"; do
   fi
   sleep 0.2
 done
+if [[ $marker == terminal-stream-ready ]] && ! cmp -s <(printf 'https://example.test/terminal-guide\n') "$profile/terminal-opened-url"; then
+  printf 'Expected one approved native opener request\n' >&2
+  exit 1
+fi
 printf 'Terminal WebView wrote %s in the isolated profile\n' "$marker"

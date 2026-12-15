@@ -4,6 +4,7 @@ import "@xterm/xterm/css/xterm.css";
 import "../renderer/styles.css";
 import "./terminal.css";
 import { TERMINAL_OPTIONS } from "../renderer/constants.js";
+import { createDesktopControls } from "./desktopControls";
 import { getNativeHealth, nativeProfile, nativeTerminal } from "./native";
 import type { SessionSummary_Serialize as SessionSummary } from "./generated/bindings";
 
@@ -45,6 +46,12 @@ let pendingInput = "";
 let writing = false;
 const MAX_PENDING_INPUT = 64 * 1024;
 const INPUT_CHUNK_SIZE = 4096;
+const desktop = createDesktopControls({
+  mount,
+  getTerminal: () => terminal,
+  canWrite: () => active && !busy,
+  sendInterrupt: () => onData("\x03"),
+});
 
 function showError(error: unknown) {
   const message = error && typeof error === "object" && "message" in error ? error.message : error;
@@ -188,10 +195,15 @@ function onResize({ cols, rows }: { cols: number; rows: number }) {
 
 function mountTerminal() {
   terminal?.dispose();
-  terminal = new Terminal({ ...TERMINAL_OPTIONS, disableStdin: true });
+  terminal = new Terminal({
+    ...TERMINAL_OPTIONS,
+    disableStdin: true,
+    linkHandler: { activate: desktop.activateLink },
+  });
   fit = new FitAddon();
   terminal.loadAddon(fit);
   terminal.open(mount!);
+  desktop.attachTerminal(terminal);
   terminal.onData(onData);
   terminal.onResize(onResize);
   fit.fit();
@@ -310,6 +322,7 @@ form.addEventListener("submit", (event) => {
       cols: terminal.cols,
       rows: terminal.rows,
     }, label.value || null);
+    desktop.closeLauncher();
     label.value = "";
     return created.id;
   });
@@ -343,6 +356,7 @@ void Promise.all([getNativeHealth(), nativeTerminal.defaults(), nativeTerminal.l
     program.value = defaults.program;
     directory.value = defaults.directory;
     ready = health.ready;
+    desktop.initTheme(preferences.theme);
     status.textContent = ready ? "Desktop host ready" : "Desktop host unavailable";
     if (ready) {
       const previousId = Number(sessionStorage.getItem("selected-terminal"));

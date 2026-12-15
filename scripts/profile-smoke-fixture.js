@@ -19,6 +19,7 @@
   }
 
   async function create(label) {
+    find("#terminal-launcher").click();
     const program = find("#terminal-program");
     if (program.value === "powershell.exe") {
       find("#terminal-args").value = JSON.stringify([
@@ -52,7 +53,11 @@
     picker.dispatchEvent(new Event("change"));
     await waitFor(async () => (await invoke("profile_get_preferences")).selectedSessionId === alpha.id,
       "persistent selection");
-    await invoke("profile_set_theme", { theme: "dark" });
+    const theme = find("#desktop-theme");
+    theme.value = "dark";
+    theme.dispatchEvent(new Event("change", { bubbles: true }));
+    await waitFor(async () => !theme.disabled && (await invoke("profile_get_preferences")).theme === "dark",
+      "persistent theme");
   }
 
   async function restoreProfile(available) {
@@ -67,6 +72,9 @@
     }
     await waitFor(() => find("#terminal-sessions").value === String(alpha.id)
       && find("#native-status").textContent === "Stopped", "selected stopped session");
+    if (find("#desktop-theme").value !== "dark" || document.documentElement.dataset.theme !== "dark") {
+      throw new Error("Restored theme did not reach the renderer");
+    }
     if (available) {
       await waitFor(() => screen().includes(marker), "restored terminal output");
     } else if ((await invoke("profile_get_history", { sessionId: alpha.id })).length || screen().includes(marker)) {

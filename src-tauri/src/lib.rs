@@ -10,7 +10,7 @@ pub fn run() {
     sessions
         .watch_background_exits()
         .expect("Could not start terminal reaper");
-    let app = tauri::Builder::default()
+    let app = platform::desktop::configure(tauri::Builder::default())
         .manage(sessions)
         .setup(platform::setup)
         .invoke_handler(ipc().invoke_handler())
@@ -48,6 +48,9 @@ pub fn run() {
 fn ipc() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::new().commands(tauri_specta::collect_commands![
         platform::health,
+        platform::desktop::desktop_read_clipboard,
+        platform::desktop::desktop_write_clipboard,
+        platform::desktop::desktop_open_url,
         platform::profile_get_preferences,
         platform::profile_set_selected,
         platform::profile_set_theme,

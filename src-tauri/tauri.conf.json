@@ -9,7 +9,7 @@
     "frontendDist": "../dist-tauri"
   },
   "app": {
-    "windows": [{ "title": "Agentic Command", "width": 1100, "height": 760, "create": false }],
+    "windows": [{ "title": "Agentic Command", "width": 1100, "height": 760, "minWidth": 680, "minHeight": 480, "create": false }],
     "security": {
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:",
       "devCsp": "default-src 'self'; connect-src ipc: http://ipc.localhost ws://127.0.0.1:1420; style-src 'self' 'unsafe-inline'; img-src 'self' data:",

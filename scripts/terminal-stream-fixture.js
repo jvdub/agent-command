@@ -4,6 +4,10 @@
   const invoke = (command, args) => window.__TAURI_INTERNALS__.invoke(command, args);
   const element = (id) => document.querySelector("#" + id);
   const readRows = () => document.querySelector(".xterm-rows").textContent.replace(/\u00a0/g, " ");
+  const originalMatchMedia = window.matchMedia.bind(window);
+  const nativeScheme = originalMatchMedia("(prefers-color-scheme: dark)");
+  const systemScheme = Object.assign(new EventTarget(), { matches: nativeScheme.matches });
+  window.matchMedia = (query) => query === "(prefers-color-scheme: dark)" ? systemScheme : originalMatchMedia(query);
 
   async function waitFor(predicate, label) {
     const deadline = Date.now() + 12000;
@@ -12,6 +16,124 @@
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
     throw new Error(`Timed out waiting for ${label}`);
+  }
+
+  function shortcut(target, key, modifiers = {}) {
+    target.dispatchEvent(new KeyboardEvent("keydown", { key, ...modifiers, bubbles: true, cancelable: true }));
+  }
+
+  async function verifyDesktopControls(windows) {
+    const launcher = element("terminal-launcher");
+    const form = element("terminal-launch");
+    const label = element("terminal-label");
+    const menu = element("desktop-menu");
+    menu.open = true;
+    const menuLauncher = menu.querySelector('[data-desktop-action="openLauncher"]');
+    menuLauncher.click();
+    if (form.hidden || document.activeElement !== label) throw new Error("Menu launcher did not focus the form");
+    shortcut(label, "Escape");
+    if (!form.hidden || document.activeElement !== menu.querySelector("summary")) throw new Error("Launcher Escape did not restore menu focus");
+
+    launcher.click();
+    const terminal = () => document.querySelector("#terminal textarea");
+    if (form.hidden) throw new Error("New session button did not open launcher");
+    element("native-status").click();
+    if (!form.hidden) throw new Error("Outside click did not dismiss launcher");
+    terminal().focus();
+    shortcut(terminal(), "N", { ctrlKey: true, shiftKey: true });
+    if (form.hidden || document.activeElement !== label) throw new Error("Launcher keyboard route did not work");
+    shortcut(label, "Escape");
+    if (!form.hidden || document.activeElement !== terminal()) throw new Error("Launcher Escape did not restore terminal focus");
+    const contextMenu = new MouseEvent("contextmenu", { clientX: 100, clientY: 100, bubbles: true, cancelable: true });
+    terminal().dispatchEvent(contextMenu);
+    if (!contextMenu.defaultPrevented || !menu.open) throw new Error("The terminal context menu did not open");
+    shortcut(document.activeElement, "Escape");
+    if (menu.open || document.activeElement !== terminal()) throw new Error("Closing the context menu did not restore terminal focus");
+
+    const theme = element("desktop-theme");
+    const viewport = () => getComputedStyle(document.querySelector("#terminal .xterm-scrollable-element")).backgroundColor;
+    async function setTheme(value) {
+      theme.value = value;
+      theme.dispatchEvent(new Event("change", { bubbles: true }));
+      await waitFor(() => !theme.disabled, "theme write");
+    }
+    await setTheme("light");
+    if (document.documentElement.dataset.theme !== "light") throw new Error("Light theme did not apply");
+    const lightTerminal = viewport();
+    await setTheme("dark");
+    if (document.documentElement.dataset.theme !== "dark" || viewport() === lightTerminal) {
+      throw new Error("Dark theme did not update xterm and document");
+    }
+    if ((await invoke("profile_get_preferences")).theme !== "dark") throw new Error("Theme did not reach desktop profile");
+    await setTheme("system");
+    systemScheme.matches = false;
+    systemScheme.dispatchEvent(new Event("change"));
+    if (document.documentElement.dataset.theme !== "light") throw new Error("System light theme did not propagate");
+    systemScheme.matches = true;
+    systemScheme.dispatchEvent(new Event("change"));
+    if (document.documentElement.dataset.theme !== "dark") throw new Error("System dark theme did not propagate");
+
+    await invoke("desktop_open_url", { url: "https://example.test/terminal-guide" });
+    for (const url of ["javascript:alert(1)", "file:///etc/passwd", "vscode://command/unapproved"]) {
+      try {
+        await invoke("desktop_open_url", { url });
+        throw new Error("Disallowed terminal URL was accepted");
+      } catch (error) {
+        if (error.code !== "externalUrl") throw error;
+      }
+    }
+    const page = location.href;
+    const popup = window.open("about:blank", "_blank");
+    location.href = "https://example.invalid/blocked";
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    if (location.href !== page || (popup && !popup.closed)) throw new Error("WebView allowed navigation or a popup");
+
+    launcher.click();
+    const args = windows
+      ? ["-NoProfile", "-Command", [
+          "[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)",
+          "[Console]::InputEncoding=[System.Text.UTF8Encoding]::new($false)",
+          "[Console]::TreatControlCAsInput=$true",
+          "function Read-TerminalLine { $line = [System.Text.StringBuilder]::new(); while ($true) { $key = [Console]::ReadKey($true); if ($key.Key -eq [ConsoleKey]::Enter) { return $line.ToString() }; [void]$line.Append($key.KeyChar) } }",
+          "[Console]::WriteLine('desktop-copy-4739')",
+          "$first = Read-TerminalLine; $second = Read-TerminalLine",
+          "[Console]::WriteLine($first + '|' + $second)",
+          "if ([Console]::ReadKey($true).KeyChar -eq [char]3) { [Console]::WriteLine('desktop-interrupted'); exit 0 }; exit 12",
+        ].join("; ")]
+      : ["-c", "stty -echo -isig; printf '%s\\n' desktop-copy-4739; IFS= read -r a; IFS= read -r b; printf '%s|%s\\n' \"$a\" \"$b\"; stty -icanon min 1 time 0; key=$(dd bs=1 count=1 status=none | od -An -t u1); if [ \"$key\" -eq 3 ]; then printf '%s\\n' desktop-interrupted; else exit 12; fi"];
+    element("terminal-args").value = JSON.stringify(args);
+    element("terminal-start").click();
+    await waitFor(() => readRows().includes("desktop-copy-4739"), "desktop clipboard fixture");
+    const row = Array.from(document.querySelectorAll(".xterm-rows > div")).find((item) => item.textContent.includes("desktop-copy-4739"));
+    terminal().focus();
+    const bounds = row.getBoundingClientRect();
+    const screen = document.querySelector("#terminal .xterm-screen");
+    function selectRow(detail) {
+      const event = { button: 0, clientX: bounds.left + 4, clientY: bounds.top + bounds.height / 2, detail, bubbles: true };
+      screen.dispatchEvent(new MouseEvent("mousedown", event));
+      screen.dispatchEvent(new MouseEvent("mouseup", event));
+    }
+    selectRow(3);
+    shortcut(terminal(), "c", { ctrlKey: true });
+    await waitFor(() => element("desktop-result").textContent === "Terminal selection copied", "terminal Ctrl+C copy")
+      .catch((error) => { throw new Error(`${error.message} (${element("desktop-result").textContent})`); });
+    if (!(await invoke("desktop_read_clipboard")).includes("desktop-copy-4739")) throw new Error("Ctrl+C did not copy the selected output");
+    selectRow(1);
+
+    const clipboard = "café 😀\n雪 second line\n";
+    await invoke("desktop_write_clipboard", { text: clipboard });
+    if ((await invoke("desktop_read_clipboard")).replace(/\r\n/g, "\n") !== clipboard) throw new Error("Native clipboard changed Unicode or line breaks");
+    shortcut(terminal(), "v", { ctrlKey: true });
+    await waitFor(() => readRows().includes("café 😀|雪 second line"), "Unicode pasted across the PTY")
+      .catch((error) => { throw new Error(`${error.message} (${JSON.stringify(readRows().trim().slice(-300))})`); });
+    shortcut(terminal(), "f", { ctrlKey: true });
+    const query = element("terminal-query");
+    if (document.activeElement !== query) throw new Error("Terminal Find did not focus its field");
+    shortcut(query, "Escape");
+    if (!element("terminal-find").hidden || document.activeElement !== terminal()) throw new Error("Escape did not dismiss Find");
+    shortcut(terminal(), "c", { ctrlKey: true });
+    await waitFor(() => readRows().includes("desktop-interrupted"), "unselected Ctrl+C reached the PTY");
+    await waitFor(() => element("native-status").textContent === "Exited with code 0", "desktop clipboard fixture exit");
   }
 
   async function verifySessions(windows) {
@@ -24,6 +146,7 @@
         ? ["-NoProfile", "-Command", `[Console]::WriteLine('${marker}'); $null = Read-Host 'continue'; [Console]::WriteLine('ack-${marker}'); $null = Read-Host 'finish'`]
         : ["-c", `printf '%s\\n' '${marker}'; read -r value; printf '%s\\n' 'ack-${marker}'; read -r value`];
       await waitFor(() => !start.disabled, "launch available");
+      element("terminal-launcher").click();
       element("terminal-label").value = label;
       element("terminal-args").value = JSON.stringify(args);
       start.click();
@@ -41,7 +164,10 @@
 
     const alpha = await launch("Alpha", "name-alpha-7163");
     const bravo = await launch("Bravo", "name-bravo-8452");
+    element("terminal-launcher").click();
+    picker.click();
     await select(alpha.id, "name-alpha-7163");
+    if (!element("terminal-launch").hidden) throw new Error("Launcher prevented the first terminal selection");
     await select(bravo.id, "name-bravo-8452");
     const manualButton = element("terminal-manual");
     manualButton.click();
@@ -118,9 +244,11 @@
     try {
       const status = document.querySelector("#native-status");
       await waitFor(() => status.textContent === "Desktop host ready", "terminal initialization");
+      const windows = element("terminal-program").value === "powershell.exe";
+      await verifyDesktopControls(windows);
+      element("terminal-launcher").click();
 
       const program = document.querySelector("#terminal-program");
-      const windows = program.value === "powershell.exe";
       if (!windows) program.value = "/bin/sh";
       const args = windows
         ? [

@@ -92,6 +92,8 @@ Replace the Electron desktop host with Tauri 2 on a dedicated implementation bra
 
 #### M3.2 — Edit and save with Monaco
 
+Include terminal file links in this slice. Resolve local paths and VS Code file URLs with the scoped workspace service, open at the requested line and column, and verify that links outside the selected root are rejected. M2.3 covers external web links.
+
 - **Deliver** scoped open and save commands, document size checks, and Vite-bundled Monaco workers.
 - **Verify** in packaged apps on Windows and Linux by opening a Unicode file, checking that a language worker responds, editing and saving, and reopening to compare content. Try to open an oversized file and save to an unwritable target. Check that each error reaches the UI, the previous file stays intact, and the failed save keeps the draft available.
 

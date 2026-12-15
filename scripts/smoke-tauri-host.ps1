@@ -35,6 +35,9 @@ try {
         if ([DateTime]::UtcNow -ge $deadline) { throw "Terminal WebView did not write $markerName" }
         Start-Sleep -Milliseconds 200
     }
+    if ($Stream -and (Get-Content -Raw -LiteralPath (Join-Path $profile 'terminal-opened-url')) -ne "https://example.test/terminal-guide`n") {
+        throw 'Expected one approved native opener request'
+    }
     Write-Output "Terminal WebView wrote $markerName in the isolated profile"
 }
 finally {
