@@ -22,7 +22,46 @@
     target.dispatchEvent(new KeyboardEvent("keydown", { key, ...modifiers, bubbles: true, cancelable: true }));
   }
 
-  async function verifyWorkspace() {
+  async function verifyPlaybooks(windows) {
+    // A deterministic stand-in for an agent. Wait for explicit input, then
+    // stage one edit, fail the commit and leave the other file untouched.
+    const script = windows
+      ? "[Console]::WriteLine('fixture-ready'); $null = [Console]::ReadLine(); git add src/hello.txt; git commit -m fixture -- absent.txt; if ($LASTEXITCODE) { [Console]::WriteLine('commit-failed') }"
+      : "echo fixture-ready; read -r line; git add src/hello.txt; git commit -m fixture -- absent.txt || echo commit-failed";
+    element("terminal-launcher").click();
+    element("terminal-directory").value += (windows ? "\\" : "/") + "Workspace fixture";
+    element("terminal-args").value = JSON.stringify(windows ? ["-NoProfile", "-Command", script] : ["-c", script]);
+    element("terminal-agent").click();
+    element("terminal-start").click();
+    const ask = element("ask-agent-button");
+    await waitFor(() => readRows().includes("fixture-ready") && !ask.disabled, "Git agent");
+    const prompt = element("git-playbook-prompt");
+    const send = element("git-playbook-send");
+    const choose = item => { ask.click(); item.click(); };
+    const items = document.querySelectorAll("#ask-agent-menu button");
+    if (items.length !== 7) throw new Error("Missing Git playbooks");
+    for (const item of items) {
+      choose(item);
+      if (!prompt.value.includes("Workspace fixture")) throw new Error("Missing Git workspace");
+      prompt.value = "unsent draft";
+      element("git-playbook-close").click();
+    }
+    choose(items[0]);
+    if (!prompt.value.includes("Keep this read-only")) throw new Error("Expected fresh review prompt");
+    prompt.value = "x".repeat(17000);
+    send.click();
+    send.click();
+    await waitFor(() => element("git-playbook-status").textContent.includes("Could not send"), "failed send");
+    if (prompt.value.length !== 17000 || send.disabled) throw new Error("Lost failed prompt");
+    prompt.value = "Run fixture";
+    send.click();
+    await waitFor(() => readRows().includes("commit-failed") && ask.disabled, "Git failure in terminal");
+    element("workspace-refresh").click();
+    const changes = () => Array.from(document.querySelectorAll(".modified-file"), item => item.textContent);
+    await waitFor(() => changes().includes("A src/hello.txt") && changes().includes("??src/check.ts"), "preserved Git changes");
+  }
+
+  async function verifyWorkspace(windows) {
     const browser = element("workspace-browser");
     const tree = element("workspace-tree");
     element("workspace-pick").click();
@@ -55,9 +94,14 @@
     editor.querySelector("[data-editor-save]").click();
     await waitFor(() => message() === "Saved", "editor save");
     closeEditor();
-    file("hello.txt").click();
+    element("workspace-refresh").click();
+    const changed = () => Array.from(document.querySelectorAll(".modified-file")).find(item => item.textContent === "AMsrc/hello.txt");
+    await waitFor(changed, "staged and unstaged file");
+    changed().click();
     await waitFor(() => editor.querySelector(".view-lines")?.textContent.includes("ΩHello"), "saved Unicode");
     closeEditor();
+    tree.querySelector("summary").click();
+    await waitFor(() => file("check.ts"), "workspace refresh");
     file("check.ts").click();
     await waitFor(() => editor.querySelector(".squiggly-error"), "TypeScript worker diagnostic");
     closeEditor();
@@ -320,7 +364,9 @@
         throw new Error(`${error.message}: ${JSON.stringify(readRows().slice(0, 200))}`);
       }
       await verifySessions(windows);
-      await verifyWorkspace();
+      await verifyWorkspace(windows);
+      element("workspace-toggle").click();
+      await verifyPlaybooks(windows);
       await report("terminal-stream-ready");
     } catch (error) {
       await report(`terminal-stream-error: ${String(error)}`);

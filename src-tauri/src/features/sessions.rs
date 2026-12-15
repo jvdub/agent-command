@@ -218,6 +218,8 @@ struct OutputBuffer {
 #[derive(Clone, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LaunchRequest {
+    #[serde(default)]
+    pub(crate) agent: bool,
     pub(crate) program: String,
     pub(crate) args: Vec<String>,
     pub(crate) directory: String,
@@ -724,6 +726,25 @@ impl Session {
         })
     }
 
+    /// A process incarnation never transfers to a restarted or manual session.
+    pub(crate) fn agent_directory(&self, process: u32) -> Option<String> {
+        self.access(|records| {
+            Ok(records
+                .values()
+                .find(|record| {
+                    record.owner_id.is_none()
+                        && record.launch.agent
+                        && record
+                            .running
+                            .as_ref()
+                            .is_some_and(|running| running.id == process && running.is_running())
+                })
+                .map(|record| record.launch.directory.clone()))
+        })
+        .ok()
+        .flatten()
+    }
+
     pub fn write(&self, id: u32, input: &str) -> Result<(), TerminalError> {
         if input.len() > 16 * 1024 {
             return Err(error(
@@ -930,6 +951,7 @@ mod tests {
 
     fn request(program: &str, args: &[&str], directory: &Path) -> LaunchRequest {
         LaunchRequest {
+            agent: false,
             program: program.into(),
             args: args.iter().map(|arg| (*arg).into()).collect(),
             directory: directory.to_string_lossy().into(),
@@ -1035,17 +1057,34 @@ mod tests {
         let sessions = Session::default();
         sessions.watch_background_exits().unwrap();
         let first = sessions
-            .create(launch("alpha-marker"), Some("Alpha".into()), None)
+            .create(
+                LaunchRequest {
+                    agent: true,
+                    ..launch("alpha-marker")
+                },
+                Some("Alpha".into()),
+                None,
+            )
             .unwrap();
         let second = sessions
             .create(launch("bravo-marker"), Some("Bravo".into()), None)
             .unwrap();
         let manual = sessions
-            .create(launch("manual-marker"), None, Some(second.id))
+            .create(
+                LaunchRequest {
+                    agent: true,
+                    ..launch("manual-marker")
+                },
+                None,
+                Some(second.id),
+            )
             .unwrap();
         let alpha = first.process_id.unwrap();
         let bravo = second.process_id.unwrap();
         let manual_process = manual.process_id.unwrap();
+        assert!(sessions.agent_directory(alpha).is_some());
+        assert!(sessions.agent_directory(bravo).is_none());
+        assert!(sessions.agent_directory(manual_process).is_none());
         let alpha_read = sessions.begin_read(alpha).unwrap();
         let bravo_read = sessions.begin_read(bravo).unwrap();
         assert!(sessions.is_current_read(alpha, alpha_read.sequence));
@@ -1075,6 +1114,10 @@ mod tests {
         let restarted = sessions.restart(first.id, 80, 24).unwrap();
         assert_eq!(restarted.id, first.id);
         assert_ne!(restarted.process_id, first.process_id);
+        assert!(sessions.agent_directory(alpha).is_none());
+        assert!(sessions
+            .agent_directory(restarted.process_id.unwrap())
+            .is_some());
         assert!(!sessions.is_current_read(alpha, remounted.sequence));
         assert!(sessions.is_current_read(bravo, bravo_read.sequence));
         assert!(sessions

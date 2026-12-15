@@ -34,6 +34,7 @@
         <label>Program <input id="terminal-program" required /></label>
         <label>Arguments (JSON array) <input id="terminal-args" value="[]" required /></label>
         <label>Working directory <input id="terminal-directory" required /></label>
+        <label><input type="checkbox" id="terminal-agent" /> Allow Git playbooks to send prompts to this agent</label>
         <button id="terminal-start" type="submit" disabled>Start</button>
       </form>
       <div id="terminal-controls">
@@ -56,12 +57,59 @@
             <strong id="workspace-name"></strong>
             <button type="button" id="workspace-refresh">Refresh</button>
           </div>
+          <details id="modified-files" open>
+            <summary>Modified Files</summary>
+            <div class="workspace-heading">
+              <span id="modified-files-meta" role="status"></span>
+              <div class="ask-agent-menu-shell">
+                <button id="ask-agent-button" type="button" class="secondary ask-agent-button" aria-haspopup="menu" aria-expanded="false" disabled>Ask Agent</button>
+                <div id="ask-agent-menu" class="ask-agent-menu hidden" role="menu" aria-label="Git playbooks"></div>
+              </div>
+            </div>
+            <div id="modified-files-list"></div>
+          </details>
           <div id="workspace-tree"></div>
         </aside>
         <div id="terminal" aria-label="Main Agent Terminal"></div>
         <section id="workspace-editor" aria-label="File editor" hidden></section>
       </div>
     </main>
+    <div id="git-playbook-overlay" class="git-playbook-overlay hidden">
+      <section
+        class="git-playbook-composer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Review Changes playbook"
+      >
+        <header class="git-playbook-header">
+          <div>
+            <p class="eyebrow">Ask Agent</p>
+            <h2 id="git-playbook-title">Review Changes</h2>
+          </div>
+          <button type="button" id="git-playbook-close" class="secondary">
+            Close
+          </button>
+        </header>
+        <label class="git-playbook-prompt-label" for="git-playbook-prompt">
+          Prompt to send to agent
+        </label>
+        <textarea
+          id="git-playbook-prompt"
+          class="git-playbook-prompt"
+          rows="12"
+          spellcheck="true"
+        ></textarea>
+        <p id="git-playbook-status" class="status-meta" aria-live="polite">
+          Review the prompt and send it only when the agent is ready for input.
+        </p>
+        <div class="git-playbook-actions">
+          <button type="button" id="git-playbook-copy" class="secondary">
+            Copy
+          </button>
+          <button type="button" id="git-playbook-send">Send to Agent</button>
+        </div>
+      </section>
+    </div>
     <script type="module" src="/main.ts"></script>
   </body>
 </html>

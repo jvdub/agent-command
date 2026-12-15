@@ -4,7 +4,10 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { mountWorkspaceTree } from "./workspaceTree";
 import type { SelectedWorkspace } from "./generated/bindings";
 
-export function createWorkspaceBrowser() {
+import { mountGitDrawer } from "./gitDrawer";
+
+export function createWorkspaceBrowser(focusTerminal: () => void) {
+  const drawer = mountGitDrawer(openFile, focusTerminal);
   const pick = document.querySelector<HTMLButtonElement>("#workspace-pick")!;
   const toggle = document.querySelector<HTMLButtonElement>("#workspace-toggle")!;
   const browser = document.querySelector<HTMLElement>("#workspace-browser")!;
@@ -39,6 +42,7 @@ export function createWorkspaceBrowser() {
   function refresh() {
     if (!selected) return;
     const { id, name } = selected;
+    drawer.refresh(id);
     void mountWorkspaceTree(tree, name, {
       list: (relative) => nativeWorkspace.list(id, relative),
       openFile: (relative) => void openFile(id, relative),
@@ -67,7 +71,7 @@ export function createWorkspaceBrowser() {
   });
   toggle.addEventListener("click", () => setVisible(browser.hidden));
   document.querySelector("#workspace-refresh")!.addEventListener("click", refresh);
-  return async function openLink(target: string) {
+  async function openLink(target: string) {
     const location = parseEditorLink(target);
     if (!location || !selected) {
       failure.textContent = "Choose the workspace containing this file.";
@@ -83,5 +87,6 @@ export function createWorkspaceBrowser() {
       failure.textContent = "Could not open this link in the selected workspace.";
       failure.hidden = false;
     }
-  };
+  }
+  return { openLink, setSession: drawer.setSession };
 }

@@ -247,6 +247,7 @@ mod tests {
                     id: 7,
                     label: "Project shell".into(),
                     launch: LaunchRequest {
+                        agent: true,
                         program: "shell".into(),
                         args: vec!["-i".into()],
                         directory: std::env::temp_dir().to_string_lossy().into(),
@@ -274,6 +275,15 @@ mod tests {
         assert!(matches!(restored.preferences.theme, ProfileTheme::Dark));
         assert_eq!(restored.sessions[0].metadata.exit_code, Some(19));
         assert!(restored.sessions[0].history.is_empty());
+        let launch = &restored.sessions[0].metadata.launch;
+        assert!(launch.agent);
+        let mut legacy = serde_json::to_value(launch).unwrap();
+        legacy.as_object_mut().unwrap().remove("agent");
+        assert!(
+            !serde_json::from_value::<LaunchRequest>(legacy)
+                .unwrap()
+                .agent
+        );
     }
 
     #[test]
@@ -399,6 +409,7 @@ mod tests {
         };
         let id = session
             .start(LaunchRequest {
+                agent: false,
                 program: program.into(),
                 args: args.iter().map(|arg| (*arg).into()).collect(),
                 directory: directory.path().to_string_lossy().into(),

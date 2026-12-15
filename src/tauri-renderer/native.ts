@@ -28,6 +28,12 @@ export const nativeWorkspace = {
   list: (id: number, relative: string) => unwrap(commands.workspaceList(id, relative)),
 };
 
+export const nativeGit = {
+  changes: (id: number) => unwrap(commands.gitChanges(id)),
+  target: (id: number, process: number) => unwrap(commands.gitTarget(id, process)),
+  send: (id: number, process: number, input: string) => unwrap(commands.gitSend(id, process, input)),
+};
+
 export const nativeDesktop = {
   readClipboard: () => unwrap(commands.desktopReadClipboard()),
   writeClipboard: (text: string) => unwrap(commands.desktopWriteClipboard(text)),

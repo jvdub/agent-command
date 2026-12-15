@@ -10,7 +10,7 @@ import { editorLinks } from "./editorLink";
 import { getNativeHealth, nativeProfile, nativeTerminal } from "./native";
 import type { SessionSummary_Serialize as SessionSummary } from "./generated/bindings";
 
-const openWorkspaceLink = createWorkspaceBrowser();
+const workspace = createWorkspaceBrowser(() => terminal.focus());
 const mount = document.querySelector<HTMLElement>("#terminal");
 const status = document.querySelector<HTMLElement>("#native-status");
 const form = document.querySelector<HTMLFormElement>("#terminal-launch");
@@ -19,13 +19,14 @@ const args = document.querySelector<HTMLInputElement>("#terminal-args");
 const directory = document.querySelector<HTMLInputElement>("#terminal-directory");
 const start = document.querySelector<HTMLButtonElement>("#terminal-start");
 const stop = document.querySelector<HTMLButtonElement>("#terminal-stop");
+const agent = document.querySelector<HTMLInputElement>("#terminal-agent");
 const label = document.querySelector<HTMLInputElement>("#terminal-label");
 const picker = document.querySelector<HTMLSelectElement>("#terminal-sessions");
 const manual = document.querySelector<HTMLButtonElement>("#terminal-manual");
 const restart = document.querySelector<HTMLButtonElement>("#terminal-restart");
 const close = document.querySelector<HTMLButtonElement>("#terminal-close");
 if (!mount || !status || !form || !program || !args || !directory || !start || !stop ||
-    !label || !picker || !manual || !restart || !close) {
+    !agent || !label || !picker || !manual || !restart || !close) {
   throw new Error("Terminal view could not mount");
 }
 
@@ -71,6 +72,7 @@ function setActive(running: boolean) {
 function updateControls() {
   const selection = records.find((record) => record.id === selectedId);
   const owner = records.find((record) => record.id === (selection?.ownerId ?? selection?.id));
+  workspace.setSession(sessionId, Boolean(active && !busy && selection?.ownerId === null));
   start!.disabled = !ready || busy;
   picker!.disabled = busy || records.length === 0;
   manual!.disabled = busy || !owner?.isRunning;
@@ -210,7 +212,7 @@ function mountTerminal() {
   terminal.registerLinkProvider({
     provideLinks(row, callback) {
       const text = view.buffer.active.getLine(row - 1)?.translateToString(true) ?? "";
-      callback(editorLinks(text, row, openWorkspaceLink));
+      callback(editorLinks(text, row, workspace.openLink));
     },
   });
   desktop.attachTerminal(terminal);
@@ -296,6 +298,7 @@ async function changeRecords(action: () => Promise<number | null>) {
 }
 
 async function chooseRecord(id: number) {
+  workspace.setSession(null, false);
   const request = ++selectionRequest;
   const previousOwner = records.find((record) => record.id === id)?.ownerId;
   try {
@@ -308,6 +311,7 @@ async function chooseRecord(id: number) {
   } catch (error) {
     if (request !== selectionRequest || busy) return;
     picker!.value = selectedId === null ? "" : String(selectedId);
+    updateControls();
     showError(error);
   }
 }
@@ -326,6 +330,7 @@ form.addEventListener("submit", (event) => {
     }
     fit.fit();
     const created = await nativeTerminal.start({
+      agent: agent.checked,
       program: program.value,
       args: launchArgs,
       directory: directory.value,
@@ -333,6 +338,7 @@ form.addEventListener("submit", (event) => {
       rows: terminal.rows,
     }, label.value || null);
     desktop.closeLauncher();
+    agent.checked = false;
     label.value = "";
     return created.id;
   });

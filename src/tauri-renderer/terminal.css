@@ -107,3 +107,34 @@
 #terminal-launch label:has(#terminal-directory) {
   flex: 1 1 240px;
 }
+
+#modified-files {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-strong);
+}
+
+#modified-files summary {
+  cursor: pointer;
+  margin-bottom: 6px;
+}
+
+#modified-files-meta {
+  font-size: .8rem;
+}
+
+#modified-files-list {
+  max-height: 32vh;
+  overflow: auto;
+}
+
+#modified-files-list button {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+#modified-files-list code {
+  white-space: pre;
+}

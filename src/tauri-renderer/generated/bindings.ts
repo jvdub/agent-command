@@ -7,6 +7,9 @@ export const commands = {
 	health: (diagnostic: string | null) => typedError<Health, string>(__TAURI_INVOKE("health", { diagnostic })),
 	workspacePick: () => typedError<SelectedWorkspace | null, WorkspaceError>(__TAURI_INVOKE("workspace_pick")),
 	workspaceList: (id: number, relative: string) => typedError<DirectoryListing, WorkspaceError>(__TAURI_INVOKE("workspace_list", { id, relative })),
+	gitChanges: (id: number) => typedError<WorkspaceChanges, WorkspaceError>(__TAURI_INVOKE("git_changes", { id })),
+	gitTarget: (id: number, process: number) => typedError<string | null, WorkspaceError>(__TAURI_INVOKE("git_target", { id, process })),
+	gitSend: (id: number, process: number, input: string) => typedError<null, WorkspaceError>(__TAURI_INVOKE("git_send", { id, process, input })),
 	editorOpen: (id: number, relative: string) => typedError<string, EditorError>(__TAURI_INVOKE("editor_open", { id, relative })),
 	editorSave: (id: number, relative: string, expected: string, content: string) => typedError<null, EditorError>(__TAURI_INVOKE("editor_save", { id, relative, expected, content })),
 	editorResolveLink: (id: number, target: string) => typedError<string, EditorError>(__TAURI_INVOKE("editor_resolve_link", { id, target })),
@@ -18,7 +21,7 @@ export const commands = {
 	profileSetTheme: (theme: ProfileTheme) => typedError<null, TerminalError>(__TAURI_INVOKE("profile_set_theme", { theme })),
 	profileGetHistory: (sessionId: number) => typedError<number[], TerminalError>(__TAURI_INVOKE("profile_get_history", { sessionId })),
 	terminalDefaults: () => typedError<TerminalDefaults, string>(__TAURI_INVOKE("terminal_defaults")),
-	terminalStart: (request: LaunchRequest, label: string | null) => typedError<SessionSummary_Serialize, TerminalError>(__TAURI_INVOKE("terminal_start", { request, label })),
+	terminalStart: (request: LaunchRequest_Deserialize, label: string | null) => typedError<SessionSummary_Serialize, TerminalError>(__TAURI_INVOKE("terminal_start", { request, label })),
 	terminalOpenManual: (ownerId: number, cols: number, rows: number) => typedError<SessionSummary_Serialize, TerminalError>(__TAURI_INVOKE("terminal_open_manual", { ownerId, cols, rows })),
 	terminalRestart: (id: number, cols: number, rows: number) => typedError<SessionSummary_Serialize, TerminalError>(__TAURI_INVOKE("terminal_restart", { id, cols, rows })),
 	terminalClose: (id: number) => typedError<null, TerminalError>(__TAURI_INVOKE("terminal_close", { id })),
@@ -31,6 +34,11 @@ export const commands = {
 };
 
 /* Types */
+export type ChangedFile = {
+	status: string,
+	filePath: string,
+};
+
 export type DirectoryListing = {
 	entries: WorkspaceEntry[],
 	truncated: boolean,
@@ -42,7 +50,19 @@ export type Health = {
 	ready: boolean,
 };
 
-export type LaunchRequest = {
+export type LaunchRequest = LaunchRequest_Serialize | LaunchRequest_Deserialize;
+
+export type LaunchRequest_Deserialize = {
+	agent?: boolean,
+	program: string,
+	args: string[],
+	directory: string,
+	cols: number,
+	rows: number,
+};
+
+export type LaunchRequest_Serialize = {
+	agent: boolean,
 	program: string,
 	args: string[],
 	directory: string,
@@ -115,6 +135,11 @@ export type TerminalDefaults = {
 export type TerminalError = {
 	code: string,
 	message: string,
+};
+
+export type WorkspaceChanges = {
+	supported: boolean,
+	files: ChangedFile[],
 };
 
 export type WorkspaceEntry = {

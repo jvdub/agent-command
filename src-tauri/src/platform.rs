@@ -234,6 +234,15 @@ pub fn terminal_defaults(app: tauri::AppHandle) -> Result<TerminalDefaults, Stri
         std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into())
     };
     let directory = app.path().home_dir().map_err(|e| e.to_string())?;
+    #[cfg(feature = "native-smoke")]
+    let directory = {
+        let profile = app.state::<Profile>();
+        if profile.streaming_smoke {
+            profile.smoke_directory.clone().unwrap_or(directory)
+        } else {
+            directory
+        }
+    };
     Ok(TerminalDefaults { program, directory })
 }
 
@@ -262,6 +271,7 @@ pub async fn terminal_open_manual(
     let defaults =
         terminal_defaults(app).map_err(|e| crate::features::sessions::error("defaultShell", e))?;
     let request = LaunchRequest {
+        agent: false,
         program: defaults.program,
         args: Vec::new(),
         directory: String::new(),

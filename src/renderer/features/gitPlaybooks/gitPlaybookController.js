@@ -54,6 +54,7 @@ export function createGitPlaybookController({
   let composerSessionId = null;
   let activePlaybookId = null;
   let sending = false;
+  let revision = 0;
 
   menu.innerHTML = GIT_PLAYBOOKS.map(
     (playbook) =>
@@ -66,6 +67,7 @@ export function createGitPlaybookController({
   }
 
   function resetComposer({ restoreFocus = true } = {}) {
+    revision++;
     overlay.classList.add("hidden");
     prompt.value = "";
     status.textContent = READY_MESSAGE;
@@ -96,6 +98,7 @@ export function createGitPlaybookController({
       return;
     }
 
+    revision++;
     composerSessionId = session.id;
     activePlaybookId = playbookId;
     title.textContent = playbook.label;
@@ -142,14 +145,17 @@ export function createGitPlaybookController({
     sendButton.disabled = true;
     status.textContent = "Sending prompt...";
     const editedPrompt = prompt.value;
+    const draft = revision;
 
     try {
       await writeToSession(session.id, formatTerminalPaste(editedPrompt));
+      if (draft !== revision) return;
       markSessionInput(session.id);
       resetComposer({ restoreFocus: false });
       getTerminal()?.terminal?.focus();
       scheduleUiRefresh();
     } catch (error) {
+      if (draft !== revision) return;
       sending = false;
       status.textContent = error.message || "Unable to send the prompt.";
       updateEligibility(getSession());
@@ -170,7 +176,9 @@ export function createGitPlaybookController({
     }
   });
 
-  closeButton.addEventListener("click", resetComposer);
+  closeButton.addEventListener("click", () => {
+    if (!sending) resetComposer();
+  });
   copyButton.addEventListener("click", copyPrompt);
   sendButton.addEventListener("click", sendPrompt);
   overlay.addEventListener("click", (event) => {

@@ -51,6 +51,7 @@ fn exercise(app: &AppHandle, directory: PathBuf) -> Result<(), String> {
     let session = app.state::<Session>();
     session
         .start(LaunchRequest {
+            agent: false,
             program: program.into(),
             args: args.into_iter().map(str::to_owned).collect(),
             directory: directory.to_string_lossy().into_owned(),
