@@ -179,12 +179,89 @@
       throw new Error("Invalid graph action changed the initiative");
     }
   }
+  async function checkManagedRun(write) {
+    const list = () => invoke("run_list");
+    const idle = () => !find("#work-graph-view").hasAttribute("aria-busy");
+    const readyButton = (selector) => waitFor(() => {
+      const button = find(selector);
+      return idle() && button && !button.disabled && button;
+    }, selector);
+    const set = (selector, value) => {
+      const field = find(selector);
+      if (field.type === "checkbox") field.checked = value;
+      else field.value = value;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    const runAt = (revision) => waitFor(async () => {
+      const [run] = await list();
+      return idle() && run?.revision === revision && run;
+    }, "Managed Run revision " + revision);
+    async function reject(run, command) {
+      const failure = await invoke("run_dispatch", {
+        command: { runId: run.id, expectedRevision: run.revision, ...command },
+      }).then(() => null, (error) => error);
+      if (!["rejected", "conflict"].includes(failure?.code)
+          || JSON.stringify(run) !== JSON.stringify((await list())[0])) {
+        throw new Error("Native approval guard did not reject without mutating the run");
+      }
+    }
+
+    if (write) {
+      (await readyButton("#managed-run-create")).click();
+      let run = await runAt(1);
+      await reject(run, { type: "approve", phase: "tickets", artifactRevision: 1 });
+      const save = async (phase, markdown, revision, fill = () => {}) => {
+        await waitFor(() => find("#managed-run-phase"), "phase selector");
+        set("#managed-run-phase", phase);
+        await waitFor(() => find("#managed-run-markdown"), "artifact editor");
+        set("#managed-run-markdown", markdown);
+        fill();
+        (await readyButton("#managed-run-save")).click();
+        return runAt(revision);
+      };
+      const approve = async (revision) => {
+        (await readyButton("#managed-run-approve")).click();
+        return runAt(revision);
+      };
+      const shapeEvidence = () => {
+        set("#managed-run-conversation-revision", "1");
+        set("#managed-run-documentation-revision", "docs-fixture");
+      };
+      await save("shape", "# Shape notes", 2, shapeEvidence);
+      await approve(3);
+      run = await save("shape", "# Revised Shape notes", 4, shapeEvidence);
+      if (run.approvals.length !== 0) throw new Error("Editing Shape preserved its stale approval");
+      await reject(run, { type: "approve", phase: "shape", artifactRevision: 2 });
+      await approve(5);
+      run = await save("spec", "# Spec notes", 6);
+      await reject(run, { type: "approve", phase: "spec", artifactRevision: 6 });
+      set("#managed-run-test-seams", true);
+      await approve(7);
+      await save("tickets", "# Ticket notes", 8, () => set("#managed-run-tickets", JSON.stringify([{
+        id: "setup", title: "Improve setup", dependencies: [], behavior: "Show permissions",
+        acceptanceCriteria: ["Permissions visible"], testSeams: ["Repository setup fixture"],
+        verificationGuidance: ["Run setup flow"], contextNotes: ["Keep existing failures visible"],
+      }])));
+      await approve(9);
+    }
+    await waitFor(() => idle() && find("#managed-run-phase"), "restored review controls");
+    const run = await runAt(9);
+    if (run.nodeId !== "initiative-1-delivery"
+        || run.approvals.map((approval) => approval.artifactRevision).join(",") !== "4,6,8"
+        || run.artifacts.map((entry) => entry.revision).join(",") !== "2,4,6,8"
+        || !run.approvals[1].testSeamsConfirmed) {
+      throw new Error("Missing exact approved Managed Run artifacts");
+    }
+  }
+
   window.addEventListener("DOMContentLoaded", async () => {
     try {
       await waitFor(() => !find("#terminal-start").disabled, "terminal initialization");
       if (agenticProfileSmokePhase === "write") await writeProfile();
       else await restoreProfile(agenticProfileSmokePhase === "restore");
       await checkGraph(agenticProfileSmokePhase === 'write');
+      await checkManagedRun(agenticProfileSmokePhase === "write");
       await checkSessionLink(agenticProfileSmokePhase === "write");
       await invoke("health", { diagnostic: "profile-smoke-ready" });
     } catch (error) {

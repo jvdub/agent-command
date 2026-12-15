@@ -62,3 +62,9 @@ export const nativeTerminal = {
   }),
   stop: (sessionId: number) => unwrap(commands.terminalStop(sessionId)),
 };
+
+export const nativeRuns = {
+  list: () => unwrap(commands.runList()),
+  dispatch: (command: import("./generated/bindings").RunCommand_Deserialize) =>
+    unwrap(commands.runDispatch(command)),
+};

@@ -86,8 +86,11 @@ try {
   }
   const graphPath = join(profile, 'work-graphs.json');
   const graph = await readFile(graphPath, 'utf8');
+  const runsPath = join(profile, 'managed-runs.json');
+  const runs = await readFile(runsPath, 'utf8');
   await launch(unavailable ? "restore-unprotected" : "restore");
   if (graph !== await readFile(graphPath, 'utf8')) throw new Error('Graph changed across restart');
+  if (runs !== await readFile(runsPath, 'utf8')) throw new Error('Managed Runs changed across restart');
   await verifyDiagnostics();
   console.log(`Relaunch restored stopped sessions and preferences with history protection ${unavailable ? "unavailable" : "available"}`);
 } finally {

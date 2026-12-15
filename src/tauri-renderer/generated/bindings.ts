@@ -5,6 +5,8 @@ import { invoke as __TAURI_INVOKE, Channel } from "@tauri-apps/api/core";
 /** Commands */
 export const commands = {
 	health: (diagnostic: string | null) => typedError<Health, string>(__TAURI_INVOKE("health", { diagnostic })),
+	runList: () => typedError<ManagedRun[], RunError>(__TAURI_INVOKE("run_list")),
+	runDispatch: (command: RunCommand_Deserialize) => typedError<ManagedRun, RunError>(__TAURI_INVOKE("run_dispatch", { command })),
 	graphQuery: (query: GraphQuery_Deserialize) => typedError<GraphResult_Serialize, GraphError>(__TAURI_INVOKE("graph_query", { query })),
 	graphDispatch: (command: GraphCommand_Deserialize) => typedError<GraphResult_Serialize, GraphError>(__TAURI_INVOKE("graph_dispatch", { command })),
 	workspacePick: () => typedError<SelectedWorkspace | null, WorkspaceError>(__TAURI_INVOKE("workspace_pick")),
@@ -36,6 +38,12 @@ export const commands = {
 };
 
 /* Types */
+export type ArtifactRevision = {
+	revision: number,
+	upstream: RunApproval[],
+	artifact: RunArtifact,
+};
+
 export type ChangedFile = {
 	status: string,
 	filePath: string,
@@ -476,6 +484,16 @@ export type LinkedSession_Serialize = {
 	state: LinkedSessionState,
 };
 
+export type ManagedRun = {
+	id: string,
+	initiativeId: string,
+	nodeId: string,
+	title: string,
+	revision: number,
+	artifacts: ArtifactRevision[],
+	approvals: RunApproval[],
+};
+
 export type ProfilePreferences = ProfilePreferences_Serialize | ProfilePreferences_Deserialize;
 
 export type ProfilePreferences_Deserialize = {
@@ -489,6 +507,24 @@ export type ProfilePreferences_Serialize = {
 };
 
 export type ProfileTheme = "system" | "light" | "dark";
+
+export type RunApproval = {
+	phase: RunPhase,
+	artifactRevision: number,
+	testSeamsConfirmed: boolean,
+};
+
+export type RunArtifact = { phase: "shape"; markdown: string; conversationRevision: number; documentationRevision: string } | { phase: "spec"; markdown: string } | { phase: "tickets"; markdown: string; tickets: Ticket[] };
+
+export type RunCommand = RunCommand_Serialize | RunCommand_Deserialize;
+
+export type RunCommand_Deserialize = { type: "create"; initiativeId: string; nodeId: string; title: string } | { type: "edit"; runId: string; expectedRevision: number; artifact: RunArtifact } | { type: "approve"; runId: string; expectedRevision: number; phase: RunPhase; artifactRevision: number; testSeamsConfirmed?: boolean };
+
+export type RunCommand_Serialize = { type: "create"; initiativeId: string; nodeId: string; title: string } | { type: "edit"; runId: string; expectedRevision: number; artifact: RunArtifact } | { type: "approve"; runId: string; expectedRevision: number; phase: RunPhase; artifactRevision: number; testSeamsConfirmed: boolean };
+
+export type RunError = { code: "rejected"; message: string } | { code: "conflict"; message: string } | { code: "storage"; message: string };
+
+export type RunPhase = "shape" | "spec" | "tickets";
 
 export type SelectedWorkspace = {
 	id: number,
@@ -543,6 +579,17 @@ export type TerminalDefaults = {
 export type TerminalError = {
 	code: string,
 	message: string,
+};
+
+export type Ticket = {
+	id: string,
+	title: string,
+	dependencies: string[],
+	behavior: string,
+	acceptanceCriteria: string[],
+	testSeams: string[],
+	verificationGuidance: string[],
+	contextNotes: string[],
 };
 
 export type WorkspaceChanges = {

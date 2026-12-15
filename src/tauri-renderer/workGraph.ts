@@ -2,6 +2,7 @@ import "../renderer/workGraph.css";
 import "./workGraph.css";
 import { createWorkGraphView } from "../renderer/workGraphView.js";
 import { nativeGraph } from "./native";
+import { mountRunReview } from "./managedRunReview";
 import { createSessionLinks, type OpenSession } from "./graphSessionLinks";
 
 export function mountWorkGraph(openSession: OpenSession) {
@@ -12,7 +13,15 @@ export function mountWorkGraph(openSession: OpenSession) {
   const links = createSessionLinks(dialog, openSession);
   const graph = createWorkGraphView({
     agenticApp: nativeGraph,
-    onInspect: links.mount,
+    async onInspect(...args: Parameters<typeof links.mount>) {
+      await links.mount(...args);
+      const [panel, { initiative, inspector }, interact] = args;
+      if (initiative?.status !== "active" || inspector?.node.kind !== "delivery") return;
+      const review = document.createElement("section");
+      review.id = "managed-run-review";
+      panel.after(review);
+      await mountRunReview(review, initiative.id, inspector.node.id, initiative.title, interact);
+    },
     activateView() {
       dialog.showModal();
       open.setAttribute("aria-pressed", "true");

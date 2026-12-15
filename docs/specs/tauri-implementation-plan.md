@@ -125,6 +125,8 @@ Include terminal file links in this slice. Resolve local paths and VS Code file 
 - **Deliver** the run lifecycle and approval rules in Rust, including the current Shape, Spec, and Tickets flows and their revision artifacts. Connect the existing review and approval UI through typed commands.
 - **Verify** with fixture artifacts by advancing through a valid approval sequence, editing a revision that requires reapproval, and trying to advance early through the native bridge. Assert the valid path produces the expected artifacts, a stale approval is rejected, and no work is scheduled before the required approval.
 
+- **Current implementation** The Tauri review UI supports manually authored Shape, Spec, and Tickets revisions. Shape conversation and documentation references are entered by the reviewer. Capturing and verifying the linked session conversation and reviewed repository documentation remain open for parity.
+
 #### M4.4 — Execute and recover a Managed Run
 
 - **Deliver** the existing provider boundary, bounded workers, worktree ownership, scheduling, usage accounting, cancellation, retry, and recovery. Use deterministic local fixtures that edit disposable repositories and report controlled outcomes.
