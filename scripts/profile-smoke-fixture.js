@@ -18,7 +18,7 @@
     return find(".xterm-rows").textContent;
   }
 
-  async function create(label) {
+  async function create(label, directory) {
     find("#terminal-launcher").click();
     const program = find("#terminal-program");
     // Keep the child alive at a stable prompt. Interactive shell startup and
@@ -35,6 +35,7 @@
       : ["-c", "printf 'profile-input-ready\\n'; IFS= read -r line; printf 'private-terminal-%s\\n' \"$line\"; IFS= read -r hold"];
     find("#terminal-args").value = JSON.stringify(args);
     find("#terminal-label").value = label;
+    if (directory) find("#terminal-directory").value = directory;
     find("#terminal-start").click();
     return waitFor(async () => {
       const record = (await invoke("terminal_list")).find((record) => record.label === label);
@@ -56,7 +57,8 @@
     const input = windows ? "profile-fixture\r" : "profile-fixture\n";
     await invoke("terminal_input", { sessionId: alpha.processId, input });
     await waitFor(() => screen().includes(marker), "private terminal output");
-    const beta = await create("Profile beta");
+    const beta = await create("Profile beta", agenticShapeRepository);
+    await waitFor(() => screen().includes("profile-input-ready"), "linked session readiness");
     await invoke("terminal_stop", { sessionId: beta.processId });
     const picker = find("#terminal-sessions");
     picker.value = String(alpha.id);
@@ -224,16 +226,52 @@
         (await readyButton("#managed-run-approve")).click();
         return runAt(revision);
       };
-      const shapeEvidence = () => {
-        set("#managed-run-conversation-revision", "1");
-        set("#managed-run-documentation-revision", "docs-fixture");
+      const beta = (await invoke("terminal_list")).find((item) => item.label === "Profile beta");
+
+      const windows = find("#terminal-program").value === "powershell.exe";
+      const capture = async () => {
+        (await readyButton("#managed-run-capture")).click();
+        await readyButton("#managed-run-save");
       };
-      await save("shape", "# Shape notes", 2, shapeEvidence);
-      await approve(3);
-      run = await save("shape", "# Revised Shape notes", 4, shapeEvidence);
+      (await readyButton("#managed-run-workspace")).click();
+      const workspaceId = await waitFor(() => Number(find("#managed-run-workspace")?.dataset.workspaceId), "selected Shape repository");
+      await waitFor(() => [...(find("#managed-run-session")?.options ?? [])].some((item) => item.value === beta.sessionKey), "linked Shape session");
+      set("#managed-run-session", beta.sessionKey);
+      await capture();
+      if (!find("#managed-run-evidence").textContent.includes("Initial reviewed vocabulary")) {
+        throw new Error("Shape preview omitted the scoped repository documentation");
+      }
+      run = await save("shape", "# Shape notes", 2);
+      const restarted = await invoke("terminal_restart", { id: beta.id, cols: 80, rows: 24 });
+      const captureNative = () => invoke("run_capture_shape", {
+        runId: run.id, sessionKey: beta.sessionKey, workspaceId,
+      }).catch((error) => {
+        if (error?.code === "rejected" && error.message.includes("must have output")) return null;
+        throw error;
+      });
+      await waitFor(async () => (await captureNative())?.conversation.includes("profile-input-ready"), "restarted Shape session readiness");
+      await invoke("terminal_input", {
+        sessionId: restarted.processId,
+        input: windows ? "shape-private-conversation\r" : "shape-private-conversation\n",
+      });
+      await waitFor(async () => (await captureNative())?.conversation.includes("private-terminal-shape-private-conversation"), "new linked terminal output");
+      await invoke("terminal_stop", { sessionId: restarted.processId });
+      await reject(run, { type: "approve", phase: "shape", artifactRevision: 2 });
+      await capture();
+      await save("shape", "# Reviewed conversation", 3);
+      const expected = await invoke("editor_open", { id: workspaceId, relative: "CONTEXT.md" });
+      await invoke("editor_save", { id: workspaceId, relative: "CONTEXT.md", expected, content: "Updated reviewed vocabulary\n" });
+      await reject(await runAt(3), { type: "approve", phase: "shape", artifactRevision: 3 });
+      await capture();
+      run = await save("shape", "# Revised Shape notes", 4);
       if (run.approvals.length !== 0) throw new Error("Editing Shape preserved its stale approval");
       await reject(run, { type: "approve", phase: "shape", artifactRevision: 2 });
-      await approve(5);
+      run = await approve(5);
+      const approvedDocs = await invoke("editor_open", { id: workspaceId, relative: "CONTEXT.md" });
+      const drift = "Documentation changed after approval\n";
+      await invoke("editor_save", { id: workspaceId, relative: "CONTEXT.md", expected: approvedDocs, content: drift });
+      await reject(run, { type: "edit", artifact: { phase: "spec", markdown: "# Premature Spec" } });
+      await invoke("editor_save", { id: workspaceId, relative: "CONTEXT.md", expected: drift, content: approvedDocs });
       run = await save("spec", "# Spec notes", 6);
       await reject(run, { type: "approve", phase: "spec", artifactRevision: 6 });
       set("#managed-run-test-seams", true);
@@ -249,9 +287,24 @@
     const run = await runAt(9);
     if (run.nodeId !== "initiative-1-delivery"
         || run.approvals.map((approval) => approval.artifactRevision).join(",") !== "4,6,8"
-        || run.artifacts.map((entry) => entry.revision).join(",") !== "2,4,6,8"
+        || run.artifacts.map((entry) => entry.revision).join(",") !== "2,3,4,6,8"
         || !run.approvals[1].testSeamsConfirmed) {
       throw new Error("Missing exact approved Managed Run artifacts");
+    }
+    if (!write) {
+      const beta = (await invoke("terminal_list")).find((item) => item.label === "Profile beta");
+      const workspace = await invoke("workspace_pick");
+      const captured = await invoke("run_capture_shape", {
+        runId: run.id, sessionKey: beta.sessionKey, workspaceId: workspace.id,
+      }).catch((error) => error);
+      const approved = run.artifacts.find((entry) => entry.revision === 4).artifact;
+      if (agenticProfileSmokePhase === "restore") {
+        if (captured.documentationRevision !== approved.documentationRevision) {
+          throw new Error("Protected Shape evidence did not match approved evidence after relaunch");
+        }
+      } else if (captured.code !== "rejected") {
+        throw new Error("Shape conversation was restored with history protection unavailable");
+      }
     }
   }
 
@@ -261,11 +314,12 @@
       if (agenticProfileSmokePhase === "write") await writeProfile();
       else await restoreProfile(agenticProfileSmokePhase === "restore");
       await checkGraph(agenticProfileSmokePhase === 'write');
+      if (agenticProfileSmokePhase === "write") await checkSessionLink(true);
       await checkManagedRun(agenticProfileSmokePhase === "write");
-      await checkSessionLink(agenticProfileSmokePhase === "write");
+      if (agenticProfileSmokePhase !== "write") await checkSessionLink(false);
       await invoke("health", { diagnostic: "profile-smoke-ready" });
     } catch (error) {
-      await invoke("health", { diagnostic: `profile-smoke-error: ${String(error)}` });
+      await invoke("health", { diagnostic: `profile-smoke-error: ${error instanceof Error ? error.stack : JSON.stringify(error)}` });
     }
   }, { once: true });
 })();

@@ -6,6 +6,7 @@ import { invoke as __TAURI_INVOKE, Channel } from "@tauri-apps/api/core";
 export const commands = {
 	health: (diagnostic: string | null) => typedError<Health, string>(__TAURI_INVOKE("health", { diagnostic })),
 	runList: () => typedError<ManagedRun[], RunError>(__TAURI_INVOKE("run_list")),
+	runCaptureShape: (runId: string, sessionKey: string, workspaceId: number) => typedError<ShapeEvidence, RunError>(__TAURI_INVOKE("run_capture_shape", { runId, sessionKey, workspaceId })),
 	runDispatch: (command: RunCommand_Deserialize) => typedError<ManagedRun, RunError>(__TAURI_INVOKE("run_dispatch", { command })),
 	graphQuery: (query: GraphQuery_Deserialize) => typedError<GraphResult_Serialize, GraphError>(__TAURI_INVOKE("graph_query", { query })),
 	graphDispatch: (command: GraphCommand_Deserialize) => typedError<GraphResult_Serialize, GraphError>(__TAURI_INVOKE("graph_dispatch", { command })),
@@ -551,6 +552,13 @@ export type SessionSummary_Serialize = {
 	ownerId: number | null,
 	isRunning: boolean,
 	exitCode: number | null,
+};
+
+export type ShapeEvidence = {
+	conversationRevision: number,
+	documentationRevision: string,
+	conversation: string,
+	documentation: string,
 };
 
 export type Snapshot = Snapshot_Serialize | Snapshot_Deserialize;

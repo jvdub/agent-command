@@ -64,6 +64,8 @@ export const nativeTerminal = {
 };
 
 export const nativeRuns = {
+  captureShape: (runId: string, sessionKey: string, workspaceId: number) =>
+    unwrap(commands.runCaptureShape(runId, sessionKey, workspaceId)),
   list: () => unwrap(commands.runList()),
   dispatch: (command: import("./generated/bindings").RunCommand_Deserialize) =>
     unwrap(commands.runDispatch(command)),

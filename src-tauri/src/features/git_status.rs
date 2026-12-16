@@ -79,6 +79,121 @@ fn git(root: &Path, args: &[&str]) -> Option<Vec<u8>> {
     child.wait().ok()?.success().then_some(output)
 }
 
+/// Review the recognized documentation in the explicitly granted repository.
+pub(crate) fn shape_documentation(root: &Path) -> Option<Vec<u8>> {
+    if git(root, &["rev-parse", "--show-prefix"])? != b"\n" {
+        return None;
+    }
+    let mut evidence = git(root, &["rev-parse", "HEAD"])?;
+    let tracked = git(root, &["ls-tree", "-r", "--name-only", "-z", "HEAD"])?;
+    let current = git(
+        root,
+        &[
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "-z",
+        ],
+    )?;
+    let paths: std::collections::BTreeSet<_> = tracked
+        .split(|&byte| byte == 0)
+        .chain(current.split(|&byte| byte == 0))
+        .filter_map(|path| std::str::from_utf8(path).ok())
+        .filter(|path| is_shape_document(path))
+        .collect();
+    if paths.len() > 128 {
+        return None;
+    }
+    for path in paths {
+        let relative = Path::new(path);
+        if !relative
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
+        {
+            return None;
+        }
+        let target = root.join(relative);
+        evidence.extend(format!("\n--- {path:?} ---\n").as_bytes());
+        match target.symlink_metadata() {
+            Ok(metadata)
+                if metadata.is_file()
+                    && root
+                        .join(relative)
+                        .canonicalize()
+                        .ok()
+                        .is_some_and(|file| file.starts_with(root)) =>
+            {
+                let mut file = std::fs::File::open(target).ok()?.take(MAX_STATUS_BYTES + 1);
+                file.read_to_end(&mut evidence).ok()?;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                evidence.extend_from_slice(b"(deleted)\n")
+            }
+            _ => return None,
+        }
+        if evidence.len() as u64 > MAX_STATUS_BYTES {
+            return None;
+        }
+        let literal = format!(":(literal){path}");
+        for args in [
+            vec![
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--cached",
+                "--",
+                &literal,
+            ],
+            vec!["diff", "--no-ext-diff", "--no-textconv", "--", &literal],
+        ] {
+            evidence.extend(git(root, &args)?);
+            if evidence.len() as u64 > MAX_STATUS_BYTES {
+                return None;
+            }
+        }
+    }
+    Some(evidence)
+}
+
+fn is_shape_document(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    let name = lower.rsplit('/').next().unwrap_or_default();
+    if ![".md", ".mdx", ".txt"]
+        .iter()
+        .any(|extension| name.ends_with(extension))
+    {
+        return false;
+    }
+    if [
+        "context.md",
+        "domain.md",
+        "domain-model.md",
+        "glossary.md",
+        "ubiquitous-language.md",
+    ]
+    .contains(&name)
+    {
+        return true;
+    }
+    let path = lower.strip_prefix("docs/").unwrap_or(&lower);
+    [
+        "adr/",
+        "adrs/",
+        "decisions/",
+        "decision-records/",
+        "architecture/decisions/",
+        "architecture/decision-records/",
+        "domain/",
+        "glossary/",
+        "ubiquitous-language/",
+        "domain.",
+        "glossary.",
+        "ubiquitous-language.",
+    ]
+    .iter()
+    .any(|prefix| path.starts_with(prefix))
+}
 fn changes_in(root: &Path) -> Option<Vec<ChangedFile>> {
     // Porcelain v1 always emits repository-relative paths, even for a subfolder.
     let prefix = git(root, &["rev-parse", "--show-prefix"])?;

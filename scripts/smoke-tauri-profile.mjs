@@ -1,6 +1,6 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -71,6 +71,14 @@ async function verifyDiagnostics() {
 }
 
 try {
+  const repo = join(profile, "Shape repository");
+  await mkdir(repo);
+  const git = (...args) => execFileSync("git", args, { cwd: repo, stdio: "pipe" });
+  git("init", "-q");
+  await writeFile(join(repo, "CONTEXT.md"), "Baseline domain vocabulary\n");
+  git("add", "CONTEXT.md");
+  git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "Baseline");
+  await writeFile(join(repo, "CONTEXT.md"), "Initial reviewed vocabulary\n");
   await launch("write");
   const json = await readFile(join(profile, "sessions.json"), "utf8");
   if (json.includes("private-terminal-profile-fixture")) {
@@ -88,6 +96,9 @@ try {
   const graph = await readFile(graphPath, 'utf8');
   const runsPath = join(profile, 'managed-runs.json');
   const runs = await readFile(runsPath, 'utf8');
+  if (runs.includes('shape-private-conversation') || runs.includes('Initial reviewed vocabulary')) {
+    throw new Error('Raw Shape evidence leaked into the Managed Run profile');
+  }
   await launch(unavailable ? "restore-unprotected" : "restore");
   if (graph !== await readFile(graphPath, 'utf8')) throw new Error('Graph changed across restart');
   if (runs !== await readFile(runsPath, 'utf8')) throw new Error('Managed Runs changed across restart');

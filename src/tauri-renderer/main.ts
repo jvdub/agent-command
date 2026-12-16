@@ -11,13 +11,13 @@ import { editorLinks } from "./editorLink";
 import { getNativeHealth, nativeProfile, nativeTerminal } from "./native";
 import type { SessionSummary_Serialize as SessionSummary } from "./generated/bindings";
 
+const workspace = createWorkspaceBrowser(() => terminal.focus());
 mountWorkGraph((fresh, target) => {
   if (busy || !ready) throw new Error("Wait for the terminal to finish updating.");
   setRecords(fresh);
   selectRecord(target);
   return () => terminal.focus();
-});
-const workspace = createWorkspaceBrowser(() => terminal.focus());
+}, workspace.pickFolder);
 const mount = document.querySelector<HTMLElement>("#terminal");
 const status = document.querySelector<HTMLElement>("#native-status");
 const form = document.querySelector<HTMLFormElement>("#terminal-launch");

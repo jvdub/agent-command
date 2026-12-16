@@ -50,6 +50,7 @@ fn ipc() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::new().commands(tauri_specta::collect_commands![
         platform::health,
         platform::runs::run_list,
+        platform::runs::run_capture_shape,
         platform::runs::run_dispatch,
         platform::graph::graph_query,
         platform::graph::graph_dispatch,

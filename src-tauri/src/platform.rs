@@ -108,8 +108,10 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "native-smoke")]
     if profile_smoke {
         let phase = serde_json::to_string(&std::env::var("AGENTIC_COMMAND_PROFILE_SMOKE")?)?;
+        let shape_repository =
+            serde_json::to_string(&smoke_directory.as_ref().unwrap().join("Shape repository"))?;
         builder = builder.initialization_script(format!(
-            "const agenticProfileSmokePhase = {phase};\n{}",
+            "const agenticProfileSmokePhase = {phase};\nconst agenticShapeRepository = {shape_repository};\n{}",
             include_str!("../../scripts/profile-smoke-fixture.js")
         ));
     }

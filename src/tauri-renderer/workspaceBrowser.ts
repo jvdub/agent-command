@@ -49,7 +49,8 @@ export function createWorkspaceBrowser(focusTerminal: () => void) {
     });
   }
 
-  pick.addEventListener("click", async () => {
+  async function pickFolder() {
+    if (pick.disabled) return;
     if (editor && !editor.close()) return;
     pick.disabled = true;
     failure.hidden = true;
@@ -62,13 +63,15 @@ export function createWorkspaceBrowser(focusTerminal: () => void) {
       toggle.hidden = false;
       setVisible(true);
       refresh();
+      return folder;
     } catch {
       failure.textContent = "Could not open that folder. Check its permissions and try again.";
       failure.hidden = false;
     } finally {
       pick.disabled = false;
     }
-  });
+  }
+  pick.addEventListener("click", pickFolder);
   toggle.addEventListener("click", () => setVisible(browser.hidden));
   document.querySelector("#workspace-refresh")!.addEventListener("click", refresh);
   async function openLink(target: string) {
@@ -88,5 +91,5 @@ export function createWorkspaceBrowser(focusTerminal: () => void) {
       failure.hidden = false;
     }
   }
-  return { openLink, setSession: drawer.setSession };
+  return { openLink, pickFolder, setSession: drawer.setSession };
 }

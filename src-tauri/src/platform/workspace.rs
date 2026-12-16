@@ -75,6 +75,14 @@ pub async fn workspace_pick(
         #[cfg(feature = "native-smoke")]
         {
             let profile = window.state::<super::Profile>();
+            if profile.profile_smoke {
+                let root = profile
+                    .smoke_directory
+                    .as_ref()
+                    .ok_or(WorkspaceError::Unavailable)?
+                    .join("Shape repository");
+                return workspace.select(&root).map(Some);
+            }
             if profile.streaming_smoke {
                 let directory = profile
                     .smoke_directory

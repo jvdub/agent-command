@@ -1,9 +1,10 @@
 import { nativeRuns } from "./native";
-import type { RunArtifact } from "./generated/bindings";
+import type { LinkedSession_Serialize, RunArtifact, SelectedWorkspace } from "./generated/bindings";
 
 const phases = ["shape", "spec", "tickets"] as const;
 const labels = { shape: "Shape", spec: "Spec", tickets: "Tickets" };
 type Run = Awaited<ReturnType<typeof nativeRuns.list>>[number];
+export type PickRepository = () => Promise<SelectedWorkspace | undefined>;
 type Interact = (operation: () => Promise<void>) => Promise<void>;
 
 function field<T extends HTMLElement>(label: string, control: T, id: string) {
@@ -28,9 +29,14 @@ export async function mountRunReview(
   nodeId: string,
   title: string,
   interact: Interact,
+  linkedSessions: LinkedSession_Serialize[],
+  pickRepository: PickRepository,
 ) {
   let run = (await nativeRuns.list()).find((item) => item.initiativeId === initiativeId && item.nodeId === nodeId);
   let phase: typeof phases[number] = phases[Math.min(run?.approvals.length ?? 0, phases.length - 1)];
+  let workspace: SelectedWorkspace | null = null;
+  let sessionKey = linkedSessions.find((link) => link.sessionId !== null)?.sessionKey ?? "";
+  let evidence: Awaited<ReturnType<typeof nativeRuns.captureShape>> | null = null;
   const heading = document.createElement("h3");
   heading.textContent = "Managed Run review";
 
@@ -62,12 +68,6 @@ export async function mountRunReview(
     markdown.rows = 8;
     markdown.value = artifact?.markdown ?? "";
     markdown.disabled = !editable;
-    const conversation = document.createElement("input");
-    conversation.type = "number";
-    conversation.min = "1";
-    conversation.value = artifact?.phase === "shape" ? String(artifact.conversationRevision) : "";
-    const documentation = document.createElement("input");
-    documentation.value = artifact?.phase === "shape" ? artifact.documentationRevision : "";
     const tickets = document.createElement("textarea");
     tickets.rows = 6;
     tickets.value = artifact?.phase === "tickets" ? JSON.stringify(artifact.tickets, null, 2) : "[]";
@@ -75,13 +75,62 @@ export async function mountRunReview(
     confirmed.type = "checkbox";
     confirmed.checked = approval?.testSeamsConfirmed ?? false;
     confirmed.disabled = Boolean(approval) || !editable;
-    conversation.disabled = documentation.disabled = tickets.disabled = !editable;
+    tickets.disabled = !editable;
     panel.append(field("Phase", picker, "managed-run-phase"), status,
       field(`${labels[phase]} Markdown`, markdown, "managed-run-markdown"));
-    if (phase === "shape") panel.append(
-      field("Conversation revision (manual reference)", conversation, "managed-run-conversation-revision"),
-      field("Documentation revision (manual reference)", documentation, "managed-run-documentation-revision"),
-    );
+    let refreshEvidence = () => {};
+    if (phase === "shape") {
+      const sessions = document.createElement("select");
+      const available = linkedSessions.filter((link) => link.sessionId !== null);
+      if (!available.length) sessions.add(new Option("Link a session to this delivery node", ""));
+      for (const link of available) sessions.add(new Option(link.label, link.sessionKey));
+      sessions.value = sessionKey;
+      sessions.disabled = !available.length;
+      sessions.addEventListener("change", () => {
+        sessionKey = sessions.value;
+        evidence = null;
+        refreshEvidence();
+      });
+      const chooseWorkspace = button("managed-run-workspace", "Choose repository", () => void interact(async () => {
+        const picked = await pickRepository();
+        if (!picked) return;
+        workspace = picked;
+        evidence = null;
+        refreshEvidence();
+      }));
+      const capture = button("managed-run-capture", "Capture Shape evidence", () => void interact(async () => {
+        if (!workspace || !sessionKey) return;
+        evidence = null;
+        refreshEvidence();
+        evidence = await nativeRuns.captureShape(current.id, sessionKey, workspace.id);
+        refreshEvidence();
+      }));
+      const review = document.createElement("section");
+      review.id = "managed-run-evidence";
+      refreshEvidence = () => {
+        chooseWorkspace.textContent = workspace ? `Repository: ${workspace.name}` : "Choose repository";
+        chooseWorkspace.dataset.workspaceId = workspace ? String(workspace.id) : "";
+        capture.disabled = !workspace || !sessionKey;
+        review.replaceChildren();
+        if (evidence) {
+          for (const [label, value] of [
+            ["Session conversation", evidence.conversation],
+            ["Repository documentation", evidence.documentation],
+          ]) {
+            const details = document.createElement("details");
+            details.open = true;
+            const summary = document.createElement("summary");
+            summary.textContent = label;
+            const content = document.createElement("pre");
+            content.textContent = value;
+            details.append(summary, content);
+            review.append(details);
+          }
+        }
+        updateActions();
+      };
+      panel.append(field("Linked session", sessions, "managed-run-session"), chooseWorkspace, capture, review);
+    }
     if (phase === "tickets") panel.append(field("Ticket dependency graph (JSON)", tickets, "managed-run-tickets"));
     if (phase === "spec") panel.append(field("I reviewed the Spec test seams", confirmed, "managed-run-test-seams"));
 
@@ -90,10 +139,9 @@ export async function mountRunReview(
       let draft: RunArtifact;
       switch (phase) {
         case "shape":
-          draft = { phase, ...base, conversationRevision: conversation.valueAsNumber, documentationRevision: documentation.value };
-          if (!Number.isSafeInteger(draft.conversationRevision) || draft.conversationRevision <= 0) {
-            throw new Error("Enter a positive conversation revision.");
-          }
+          if (!evidence) throw new Error("Capture the linked session and repository evidence first.");
+          draft = { phase, ...base, conversationRevision: evidence.conversationRevision,
+            documentationRevision: evidence.documentationRevision };
           break;
         case "spec":
           draft = { phase, ...base };
@@ -112,17 +160,20 @@ export async function mountRunReview(
         phase, artifactRevision: latest.revision, testSeamsConfirmed: confirmed.checked });
       render();
     }));
-    const updateApproval = () => {
+    const updateActions = () => {
+      save.disabled = !editable || (phase === "shape" && !evidence);
       approve.disabled = !editable || !latest || !currentInputs || Boolean(approval) ||
         (phase === "spec" && !confirmed.checked) ||
         markdown.value !== (artifact?.markdown ?? "") ||
         (phase === "shape" && artifact?.phase === "shape" &&
-          (conversation.valueAsNumber !== artifact.conversationRevision || documentation.value !== artifact.documentationRevision)) ||
+          (!evidence || evidence.conversationRevision !== artifact.conversationRevision ||
+            evidence.documentationRevision !== artifact.documentationRevision)) ||
         (phase === "tickets" && artifact?.phase === "tickets" && tickets.value !== JSON.stringify(artifact.tickets, null, 2));
     };
-    [confirmed, markdown, conversation, documentation, tickets].forEach((control) =>
-      control.addEventListener("input", updateApproval));
-    updateApproval();
+    [confirmed, markdown, tickets].forEach((control) =>
+      control.addEventListener("input", updateActions));
+    if (phase === "shape") refreshEvidence();
+    else updateActions();
     panel.append(save, approve);
     if (revisions.length > 1) {
       const history = document.createElement("details");

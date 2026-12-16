@@ -2,10 +2,10 @@ import "../renderer/workGraph.css";
 import "./workGraph.css";
 import { createWorkGraphView } from "../renderer/workGraphView.js";
 import { nativeGraph } from "./native";
-import { mountRunReview } from "./managedRunReview";
+import { mountRunReview, type PickRepository } from "./managedRunReview";
 import { createSessionLinks, type OpenSession } from "./graphSessionLinks";
 
-export function mountWorkGraph(openSession: OpenSession) {
+export function mountWorkGraph(openSession: OpenSession, pickRepository: PickRepository) {
   const dialog = document.querySelector<HTMLDialogElement>("#graph-dialog")!;
   const open = document.querySelector<HTMLButtonElement>("#work-graph-switch")!;
   const close = document.querySelector<HTMLButtonElement>("#sessions-switch")!;
@@ -20,7 +20,7 @@ export function mountWorkGraph(openSession: OpenSession) {
       const review = document.createElement("section");
       review.id = "managed-run-review";
       panel.after(review);
-      await mountRunReview(review, initiative.id, inspector.node.id, initiative.title, interact);
+      await mountRunReview(review, initiative.id, inspector.node.id, initiative.title, interact, inspector.sessions, pickRepository);
     },
     activateView() {
       dialog.showModal();
