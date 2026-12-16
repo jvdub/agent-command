@@ -13,7 +13,7 @@ pub const HISTORY_BUDGET: usize = 16 * 1024 * 1024;
 
 pub struct Store {
     directory: PathBuf,
-    _profile_lock: File,
+    profile_lock: File,
     protection_enabled: bool,
     previous_history: BTreeMap<u32, String>,
 }
@@ -72,6 +72,13 @@ struct ProtectedSession {
     protected_history: Option<String>,
 }
 
+impl Drop for Store {
+    fn drop(&mut self) {
+        // A concurrent fork can briefly inherit the open file description on Linux.
+        let _ = self.profile_lock.unlock();
+    }
+}
+
 impl Store {
     pub fn open(directory: PathBuf, protection_enabled: bool) -> io::Result<Self> {
         let profile_lock = OpenOptions::new()
@@ -83,7 +90,7 @@ impl Store {
         profile_lock.try_lock().map_err(io::Error::other)?;
         Ok(Self {
             directory,
-            _profile_lock: profile_lock,
+            profile_lock,
             protection_enabled,
             previous_history: BTreeMap::new(),
         })
