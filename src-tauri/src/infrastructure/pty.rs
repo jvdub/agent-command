@@ -48,9 +48,8 @@ impl Pty {
             let output = pair.master.try_clone_reader()?;
             let input = pair.master.take_writer()?;
             let mut child = pair.slave.spawn_command(command)?;
-            let scope = ProcessScope::attach(child.as_ref()).map_err(|error| {
+            let scope = ProcessScope::attach(child.as_ref()).inspect_err(|_| {
                 let _ = child.kill();
-                error
             })?;
             (pair.master, child, input, output, scope)
         };

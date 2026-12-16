@@ -1,0 +1,32 @@
+# Tauri release verification
+
+Use the x64 Windows NSIS installer and the amd64 Ubuntu 24.04 Debian package from the same successful Tauri desktop host run. Record the run URL, commit, installer SHA-256, exact OS build, runtime versions, and test account type for each clean install.
+
+| Platform | Package | Runtime and tooling | Local package check |
+| --- | --- | --- | --- |
+| Windows 11 x64 | Per-user NSIS setup executable | Microsoft Edge WebView2 Runtime. Git for workspace history and Managed Run worktrees. | Windows 11 Pro build 26300.10253. Extracted with 7-Zip and launched with an isolated profile. |
+| Ubuntu 24.04 amd64 | Debian package | WebKitGTK 4.1, GTK 3, and Git declared in the package. A desktop Secret Service is used for protected evidence when available. | Ubuntu under WSL with Xvfb. Inspected with dpkg-deb, extracted, and launched with an isolated profile. |
+
+The WebView2 runtime installer behavior is documented in the [Tauri Windows installer guide](https://v2.tauri.app/distribute/windows-installer/). The [Tauri Debian packaging guide](https://v2.tauri.app/distribute/debian/) covers the generated desktop entry and dependencies.
+
+## Clean install checks
+
+1. Use a clean desktop or restored VM snapshot with no Agentic Command installation. Test the app from a regular user account. On Windows, run the setup executable for the current user. On Ubuntu, use an authorized administrator to install the local package with `sudo apt install ./<package>.deb`, then launch the app as the regular user.
+2. Launch Agentic Command from the application menu and wait for the terminal view. Start the default shell and run a harmless command that prints a distinct marker. Open a disposable folder, edit and save a UTF-8 file, and confirm the saved content on disk.
+3. Exit and relaunch from the application menu. Verify the prior session is listed as stopped, and reopen the saved file.
+4. In a separate profile-isolation test, close Electron and record hashes of the existing profile files before first launching Tauri. On Windows, compare `%APPDATA%\agentic-command` with the Tauri directory `%APPDATA%\com.jvdub.agentic-command.tauri`. On Ubuntu, Electron uses `${XDG_CONFIG_HOME:-$HOME/.config}/agentic-command` and Tauri uses `${XDG_DATA_HOME:-$HOME/.local/share}/com.jvdub.agentic-command.tauri`. Confirm the existing Electron hashes are unchanged.
+5. Run the [terminal benchmark](tauri-terminal-benchmark.md) with the installed Tauri executable and Electron reference from the same checkout. Retain raw samples and medians.
+6. Uninstall using Windows Installed Apps or `sudo apt remove agentic-command` on Ubuntu. Confirm the launcher and executable are gone. Record whether profile data remains. Preserve the Electron profile.
+
+## Supplemental Windows benchmark
+
+Three paired trials on Windows 11 Pro x64 build 26300.10253, Node 24.13.0, and Intel Core i9-11950H used a locally extracted NSIS executable and fresh benchmark profiles. The installer was built from the M5.1 packaging worktree before the hosted builds. The cold-prompt samples were 2,028.9, 686.2, and 739.6 ms for Electron and 712.4, 696.6, and 694.2 ms for Tauri. This measures the release payload before installation.
+
+| App | Cold prompt | Idle working set | Sustained working set | Loaded echo |
+| --- | ---: | ---: | ---: | ---: |
+| Electron reference | 739.6 ms | 530.5 MiB | 551.9 MiB | 40.5 ms |
+| Tauri package payload | 696.6 ms | 458.8 MiB | 487.9 MiB | 43.4 ms |
+
+## Verification still open
+
+Clean, installed-app checks and installed benchmarks are pending on both native platforms. The WSL comparison stopped before the first trial because the Electron reference installation was incomplete. The extracted Debian executable passed its launch check independently.
