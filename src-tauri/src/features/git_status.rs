@@ -115,10 +115,7 @@ impl ShapeDocumentation {
                 parent.push(name);
                 match parent.symlink_metadata() {
                     Ok(info)
-                        if info.is_dir() && parent.canonicalize().ok()?.starts_with(worktree) =>
-                    {
-                        ()
-                    }
+                        if info.is_dir() && parent.canonicalize().ok()?.starts_with(worktree) => {}
                     Ok(_) => return None,
                     Err(error)
                         if error.kind() == std::io::ErrorKind::NotFound && bytes.is_some() =>
@@ -131,7 +128,6 @@ impl ShapeDocumentation {
             }
             match target.symlink_metadata() {
                 Ok(info) if info.is_file() && target.canonicalize().ok()?.starts_with(worktree) => {
-                    ()
                 }
                 Ok(_) => return None,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),

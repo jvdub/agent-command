@@ -153,6 +153,8 @@ Include terminal file links in this slice. Resolve local paths and VS Code file 
 - **Deliver** Windows and Linux jobs that run Rust formatting, Clippy, Rust tests, TypeScript, binding drift, mock IPC renderer tests, and native workflow smoke checks. Publish the Windows installer and the selected Linux release package as CI artifacts.
 - **Verify** by running both jobs and opening both package artifacts. Deliberately change a generated binding in a local check and confirm drift fails. Confirm native smoke checks use the built app and an isolated profile and attach useful logs on failure.
 
+- **Package targets** Windows x64 uses a per-user NSIS installer. Ubuntu 24.04 amd64 uses a Debian package. Hosted CI extracts each artifact, verifies its executable matches the release build, and launches it with an isolated profile. Clean installation and uninstall are covered by M5.2.
+
 #### M5.2 — Validate clean installs and performance
 
 - **Deliver** a release verification record naming the OS versions, package types, prerequisites, and install and uninstall steps.

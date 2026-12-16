@@ -403,6 +403,48 @@ fn check_approval(run: &ManagedRun, revision: u32) -> Result<(), RunError> {
     Ok(())
 }
 
+#[cfg(feature = "native-smoke")]
+fn smoke_worker(
+    _: Provider,
+    role: Role,
+    cwd: &Path,
+    _: &str,
+    cancel: &AtomicBool,
+    timeout: Duration,
+) -> std::io::Result<managed_worker::Outcome> {
+    let event = r#"{"type":"item.completed","item":{"type":"agent_message","text":"managed-worker-fixture\nAGENTIC_VERIFY_PASSED"}}"#;
+    let (program, args) = if cfg!(windows) {
+        let operation = if matches!(role, Role::Implement) {
+            "$ErrorActionPreference='Stop'; Set-Content -LiteralPath fixture.txt -Value managed-worker-fixture -NoNewline"
+        } else {
+            "$ErrorActionPreference='Stop'; if ((Get-Content -Raw -LiteralPath fixture.txt) -ne 'managed-worker-fixture') { exit 1 }"
+        };
+        (
+            "powershell.exe",
+            vec![
+                "-NoProfile".into(),
+                "-NonInteractive".into(),
+                "-Command".into(),
+                format!("{operation}; Write-Output '{event}'"),
+            ],
+        )
+    } else {
+        let operation = if matches!(role, Role::Implement) {
+            "printf managed-worker-fixture > fixture.txt"
+        } else {
+            "test \"$(cat fixture.txt)\" = managed-worker-fixture"
+        };
+        (
+            "/bin/sh",
+            vec![
+                "-c".into(),
+                format!("{operation} && printf '%s\\n' '{event}'"),
+            ],
+        )
+    };
+    managed_worker::execute_command(program, &args, cwd, cancel, timeout)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -612,46 +654,4 @@ mod tests {
         join.join().unwrap().unwrap();
         assert!(runner.list().unwrap()[0].status == Status::Cancelled);
     }
-}
-
-#[cfg(feature = "native-smoke")]
-fn smoke_worker(
-    _: Provider,
-    role: Role,
-    cwd: &Path,
-    _: &str,
-    cancel: &AtomicBool,
-    timeout: Duration,
-) -> std::io::Result<managed_worker::Outcome> {
-    let event = r#"{"type":"item.completed","item":{"type":"agent_message","text":"managed-worker-fixture\nAGENTIC_VERIFY_PASSED"}}"#;
-    let (program, args) = if cfg!(windows) {
-        let operation = if matches!(role, Role::Implement) {
-            "$ErrorActionPreference='Stop'; Set-Content -LiteralPath fixture.txt -Value managed-worker-fixture -NoNewline"
-        } else {
-            "$ErrorActionPreference='Stop'; if ((Get-Content -Raw -LiteralPath fixture.txt) -ne 'managed-worker-fixture') { exit 1 }"
-        };
-        (
-            "powershell.exe",
-            vec![
-                "-NoProfile".into(),
-                "-NonInteractive".into(),
-                "-Command".into(),
-                format!("{operation}; Write-Output '{event}'"),
-            ],
-        )
-    } else {
-        let operation = if matches!(role, Role::Implement) {
-            "printf managed-worker-fixture > fixture.txt"
-        } else {
-            "test \"$(cat fixture.txt)\" = managed-worker-fixture"
-        };
-        (
-            "/bin/sh",
-            vec![
-                "-c".into(),
-                format!("{operation} && printf '%s\\n' '{event}'"),
-            ],
-        )
-    };
-    managed_worker::execute_command(program, &args, cwd, cancel, timeout)
 }

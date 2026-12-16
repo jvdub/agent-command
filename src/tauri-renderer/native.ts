@@ -1,6 +1,6 @@
 import { Channel } from "@tauri-apps/api/core";
-import type { GraphCommand_Deserialize, GraphQuery_Deserialize } from "./generated/bindings";
-import { commands, type LaunchRequest, type ProfileTheme, type Snapshot_Deserialize } from "./generated/bindings";
+import type { GraphCommand_Deserialize, GraphQuery_Deserialize } from "./generated/bindings.ts";
+import { commands, type LaunchRequest, type ProfileTheme, type Snapshot_Deserialize } from "./generated/bindings.ts";
 
 async function unwrap<T>(result: Promise<{ status: "ok"; data: T } | { status: "error"; error: unknown }>): Promise<T> {
   const response = await result;
@@ -67,7 +67,7 @@ export const nativeRuns = {
   captureShape: (runId: string, sessionKey: string, workspaceId: number) =>
     unwrap(commands.runCaptureShape(runId, sessionKey, workspaceId)),
   list: () => unwrap(commands.runList()),
-  dispatch: (command: import("./generated/bindings").RunCommand_Deserialize) =>
+  dispatch: (command: import("./generated/bindings.ts").RunCommand_Deserialize) =>
     unwrap(commands.runDispatch(command)),
 };
 

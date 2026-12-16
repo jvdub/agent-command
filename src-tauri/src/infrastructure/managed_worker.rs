@@ -294,7 +294,9 @@ pub(crate) fn execute_command(
     timeout: Duration,
 ) -> io::Result<Outcome> {
     #[cfg(all(target_os = "linux", not(test)))]
-    return linux_helper::execute(program, args, cwd, cancel, timeout);
+    {
+        linux_helper::execute(program, args, cwd, cancel, timeout)
+    }
 
     #[cfg(any(not(target_os = "linux"), test))]
     execute_direct(program, args, cwd, cancel, timeout)

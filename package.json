@@ -18,6 +18,7 @@
   "scripts": {
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build --no-bundle",
+    "tauri:package": "tauri build --config src-tauri/tauri.release.conf.json",
     "tauri:frontend:dev": "vite",
     "tauri:frontend:build": "tsc -p tsconfig.tauri.json && vite build",
     "start": "electron .",
