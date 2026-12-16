@@ -1,0 +1,84 @@
+name: Tauri installed package
+
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      package_run_id:
+        description: Successful Tauri desktop host run containing both installers
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  lifecycle:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            format: nsis
+          - os: ubuntu-24.04
+            format: deb
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download package from this run
+        if: github.event_name != 'workflow_dispatch' || inputs.package_run_id == ''
+        uses: actions/download-artifact@v4
+        with:
+          name: agentic-command-${{ matrix.os }}-${{ matrix.format }}
+          path: package
+      - name: Validate selected package producer
+        if: github.event_name == 'workflow_dispatch' && inputs.package_run_id != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.package_run_id }}
+        run: |
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" | jq -e '
+            .path == ".github/workflows/tauri-host.yml" and
+            .head_branch == "codex/tauri-rewrite" and
+            (.event == "push" or .event == "workflow_dispatch")
+          '
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/jobs" | jq -e '
+            [.jobs[] | select(.name | startswith("host (")) | .conclusion] as $jobs |
+            ($jobs | length) == 2 and ($jobs | all(. == "success"))
+          '
+      - name: Download package from selected run
+        if: github.event_name == 'workflow_dispatch' && inputs.package_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: agentic-command-${{ matrix.os }}-${{ matrix.format }}
+          path: package
+          run-id: ${{ inputs.package_run_id }}
+          github-token: ${{ github.token }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Install, relaunch, and uninstall on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path install-logs -Force | Out-Null
+          ./scripts/smoke-tauri-install.ps1 -PackageDirectory package *>&1 | Tee-Object install-logs/lifecycle.log
+      - name: Install, relaunch, and uninstall on Ubuntu
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p install-logs
+          bash scripts/smoke-tauri-install.sh package 2>&1 | tee install-logs/lifecycle.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tauri-install-logs-${{ matrix.os }}
+          path: install-logs/
+          if-no-files-found: ignore

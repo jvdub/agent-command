@@ -1,0 +1,41 @@
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$PackageDirectory)
+
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or -not $env:RUNNER_TEMP) {
+    throw 'Run this installer lifecycle check on a disposable GitHub Actions runner.'
+}
+$packages = @(Get-ChildItem -LiteralPath $PackageDirectory -Filter '*-setup.exe' -File)
+if ($packages.Count -ne 1) { throw 'Expected exactly one NSIS installer.' }
+$defaultBinary = Join-Path $env:LOCALAPPDATA 'Agentic Command/agentic-command.exe'
+if (Test-Path -LiteralPath $defaultBinary) { throw 'The runner already has Agentic Command installed.' }
+
+$install = Join-Path $env:RUNNER_TEMP ('agentic-installed-' + [Guid]::NewGuid().ToString('N'))
+$binary = Join-Path $install 'agentic-command.exe'
+$uninstaller = Join-Path $install 'uninstall.exe'
+Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber | Format-List
+Get-FileHash -LiteralPath $packages[0].FullName
+
+try {
+    # NSIS consumes the entire suffix following /D= without quotes. It must come last.
+    $setup = Start-Process -FilePath $packages[0].FullName -ArgumentList "/S /D=$install" -WindowStyle Hidden -Wait -PassThru
+    if ($setup.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $binary -PathType Leaf)) {
+        throw "NSIS install failed. Exit code $($setup.ExitCode)."
+    }
+    & "$PSScriptRoot/smoke-tauri-host.ps1" -Binary $binary
+    & "$PSScriptRoot/smoke-tauri-host.ps1" -Binary $binary
+    node scripts/smoke-installed-profile.mjs $binary
+    if ($LASTEXITCODE -ne 0) { throw 'Installed profile isolation check failed.' }
+    node scripts/benchmark-desktop-terminal.mjs $binary 3 --tauri-only | Set-Content -Encoding utf8 install-logs/benchmark.json
+    if ($LASTEXITCODE -ne 0) { throw 'Installed terminal benchmark failed.' }
+} finally {
+    if (Test-Path -LiteralPath $uninstaller -PathType Leaf) {
+        $removal = Start-Process -FilePath $uninstaller -ArgumentList '/S' -WindowStyle Hidden -Wait -PassThru
+        if ($removal.ExitCode -ne 0) { throw "NSIS uninstall failed. Exit code $($removal.ExitCode)." }
+    }
+    if (Test-Path -LiteralPath $binary) { throw 'The installed executable remains after uninstall.' }
+}
+if (Test-Path -LiteralPath (Join-Path $env:APPDATA 'com.jvdub.agentic-command.tauri')) {
+    Write-Output 'Tauri profile retained after uninstall.'
+}
+Write-Output 'NSIS installed, launched twice, and removed the application.'

@@ -108,3 +108,10 @@ jobs:
           name: tauri-smoke-logs-${{ runner.os }}
           path: smoke-logs/
           if-no-files-found: ignore
+
+  install:
+    needs: host
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/tauri-install.yml

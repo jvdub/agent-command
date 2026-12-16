@@ -10,11 +10,14 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 const windows = process.platform === "win32";
-const [binaryArg, trialsArg = "3"] = process.argv.slice(2);
+const arguments_ = process.argv.slice(2);
+const modes = arguments_.filter((argument) => argument.startsWith("--"));
+const [binaryArg, trialsArg = "3", extra] = arguments_.filter((argument) => !argument.startsWith("--"));
+const tauriOnly = modes[0] === "--tauri-only";
 const trials = Number(trialsArg);
-if (!binaryArg || !Number.isInteger(trials) || trials < 1 || trials > 20 ||
+if (!binaryArg || extra || modes.length !== Number(tauriOnly) || !Number.isInteger(trials) || trials < 1 || trials > 20 ||
     !["win32", "linux"].includes(process.platform)) {
-  throw new Error("Usage: node scripts/benchmark-desktop-terminal.mjs <tauri-binary> [1-20 trials]");
+  throw new Error("Usage: node scripts/benchmark-desktop-terminal.mjs <tauri-binary> [1-20 trials] [--tauri-only]");
 }
 const binary = resolve(binaryArg);
 const root = process.cwd();
@@ -299,9 +302,10 @@ async function measure(engine) {
   }
 }
 
-const results = { Electron: [], Tauri: [] };
+const results = tauriOnly ? { Tauri: [] } : { Electron: [], Tauri: [] };
 for (let trial = 0; trial < trials; trial++) {
-  for (const engine of trial % 2 === 0 ? ["Electron", "Tauri"] : ["Tauri", "Electron"]) {
+  const order = tauriOnly ? ["Tauri"] : trial % 2 === 0 ? ["Electron", "Tauri"] : ["Tauri", "Electron"];
+  for (const engine of order) {
     const sample = await measure(engine);
     results[engine].push(sample);
     console.error(`${engine} trial ${trial + 1}: ${JSON.stringify(sample)}`);
@@ -320,6 +324,7 @@ const medians = Object.fromEntries(Object.entries(results).map(([engine, samples
 ]));
 console.log(JSON.stringify({
   host: { os: platform(), version: version(), kernel: release(), arch: arch(), cpu: cpus()[0]?.model },
-  node: process.version, appBuild: { Electron: "repository source", Tauri: "standalone release expected" },
+  node: process.version,
+  appBuild: { ...(!tauriOnly && { Electron: "repository source" }), Tauri: basename(binary) },
   trials, medians, results,
 }, null, 2));
