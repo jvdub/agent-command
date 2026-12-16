@@ -7,6 +7,7 @@ export const commands = {
 	health: (diagnostic: string | null) => typedError<Health, string>(__TAURI_INVOKE("health", { diagnostic })),
 	runList: () => typedError<ManagedRun[], RunError>(__TAURI_INVOKE("run_list")),
 	runExecutionList: () => typedError<Execution[], RunError>(__TAURI_INVOKE("run_execution_list")),
+	runExecutionEvidence: (runId: string, attemptId: number) => typedError<string | null, RunError>(__TAURI_INVOKE("run_execution_evidence", { runId, attemptId })),
 	runExecutionStart: (runId: string, revision: number, workspaceId: number, provider: Provider, retry: boolean) => typedError<Execution, RunError>(__TAURI_INVOKE("run_execution_start", { runId, revision, workspaceId, provider, retry })),
 	runExecutionCancel: (runId: string) => typedError<null, RunError>(__TAURI_INVOKE("run_execution_cancel", { runId })),
 	runCaptureShape: (runId: string, sessionKey: string, workspaceId: number) => typedError<ShapeEvidence, RunError>(__TAURI_INVOKE("run_capture_shape", { runId, sessionKey, workspaceId })),

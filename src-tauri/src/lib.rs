@@ -52,6 +52,7 @@ fn ipc() -> tauri_specta::Builder<tauri::Wry> {
         platform::health,
         platform::runs::run_list,
         platform::runs::run_execution_list,
+        platform::runs::run_execution_evidence,
         platform::runs::run_execution_start,
         platform::runs::run_execution_cancel,
         platform::runs::run_capture_shape,

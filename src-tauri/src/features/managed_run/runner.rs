@@ -1,5 +1,6 @@
 use super::{
     execution::{Execution, ExecutionConfig, ExecutionStore, Status, Usage, WorkerRole},
+    worker_evidence::WorkerEvidence,
     ManagedRun, RunArtifact, RunError, RunPhase,
 };
 use crate::features::git_status::ShapeDocumentation;
@@ -21,6 +22,7 @@ pub struct Runner(Arc<Inner>);
 struct Inner {
     root: PathBuf,
     state: Mutex<Control>,
+    evidence: Mutex<WorkerEvidence>,
 }
 struct Control {
     store: ExecutionStore,
@@ -57,15 +59,55 @@ fn scope_error() -> RunError {
 }
 
 impl Runner {
-    pub fn open(profile: &Path) -> Result<Self, RunError> {
+    pub fn open(profile: &Path, protection: bool) -> Result<Self, RunError> {
+        let store = ExecutionStore::open(profile)?;
+        let mut evidence = WorkerEvidence::open(profile, protection)
+            .or_else(|_| WorkerEvidence::open(profile, false))
+            .map_err(|_| unavailable())?;
+        let _ = evidence.prune(
+            |id, attempt| Self::eligible(&store, id, attempt),
+            std::time::SystemTime::now(),
+        );
         Ok(Self(Arc::new(Inner {
             root: profile.join("managed-worktrees"),
+            evidence: Mutex::new(evidence),
             state: Mutex::new(Control {
-                store: ExecutionStore::open(profile)?,
+                store,
                 active: None,
                 shutdown: false,
             }),
         })))
+    }
+
+    fn eligible(store: &ExecutionStore, id: &str, attempt: u32) -> bool {
+        store.list().iter().any(|run| {
+            run.run_id == id
+                && matches!(
+                    run.status,
+                    Status::Succeeded | Status::Failed | Status::Cancelled
+                )
+                && run.attempts.iter().any(|item| item.id == attempt)
+        })
+    }
+
+    pub fn evidence(&self, id: &str, attempt: u32) -> Result<Option<String>, RunError> {
+        let state = self.0.state.lock().map_err(|_| unavailable())?;
+        if !state.store.list().iter().any(|run| {
+            run.run_id == id
+                && run
+                    .attempts
+                    .iter()
+                    .any(|item| item.id == attempt && item.status != Status::Running)
+        }) {
+            return Ok(None);
+        }
+        self.0
+            .evidence
+            .lock()
+            .map_err(|_| unavailable())?
+            .read(id, attempt)
+            .map(|output| output.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()))
+            .map_err(|_| unavailable())
     }
 
     pub fn list(&self) -> Result<Vec<Execution>, RunError> {
@@ -182,6 +224,11 @@ impl Runner {
         self.drive_with(run, managed_worker::execute)
     }
 
+    #[cfg(feature = "native-smoke")]
+    pub fn drive_smoke(&self, run: &ManagedRun) -> Result<(), RunError> {
+        self.drive_with(run, smoke_worker)
+    }
+
     fn drive_with(&self, run: &ManagedRun, execute: Execute) -> Result<(), RunError> {
         let mut state = self.0.state.lock().map_err(|_| unavailable())?;
         if state.shutdown || state.active.is_some() {
@@ -282,7 +329,9 @@ impl Runner {
                         State::Cancelled => Status::Cancelled,
                         State::Failed | State::TimedOut => Status::Failed,
                     };
-                    drop(outcome.output);
+                    if let Ok(mut evidence) = self.0.evidence.lock() {
+                        let _ = evidence.record(&run.id, item.attempt_id, &outcome.output);
+                    }
                     (
                         status,
                         Usage {
@@ -387,7 +436,7 @@ mod tests {
             "baseline",
         ]);
         fs::write(repo.join("notes.txt"), "unrelated change").unwrap();
-        let runner = Runner::open(&profile).unwrap();
+        let runner = Runner::open(&profile, false).unwrap();
         let run = super::super::execution::tests::run();
         (dir, repo, runner, run)
     }
@@ -563,4 +612,46 @@ mod tests {
         join.join().unwrap().unwrap();
         assert!(runner.list().unwrap()[0].status == Status::Cancelled);
     }
+}
+
+#[cfg(feature = "native-smoke")]
+fn smoke_worker(
+    _: Provider,
+    role: Role,
+    cwd: &Path,
+    _: &str,
+    cancel: &AtomicBool,
+    timeout: Duration,
+) -> std::io::Result<managed_worker::Outcome> {
+    let event = r#"{"type":"item.completed","item":{"type":"agent_message","text":"managed-worker-fixture\nAGENTIC_VERIFY_PASSED"}}"#;
+    let (program, args) = if cfg!(windows) {
+        let operation = if matches!(role, Role::Implement) {
+            "$ErrorActionPreference='Stop'; Set-Content -LiteralPath fixture.txt -Value managed-worker-fixture -NoNewline"
+        } else {
+            "$ErrorActionPreference='Stop'; if ((Get-Content -Raw -LiteralPath fixture.txt) -ne 'managed-worker-fixture') { exit 1 }"
+        };
+        (
+            "powershell.exe",
+            vec![
+                "-NoProfile".into(),
+                "-NonInteractive".into(),
+                "-Command".into(),
+                format!("{operation}; Write-Output '{event}'"),
+            ],
+        )
+    } else {
+        let operation = if matches!(role, Role::Implement) {
+            "printf managed-worker-fixture > fixture.txt"
+        } else {
+            "test \"$(cat fixture.txt)\" = managed-worker-fixture"
+        };
+        (
+            "/bin/sh",
+            vec![
+                "-c".into(),
+                format!("{operation} && printf '%s\\n' '{event}'"),
+            ],
+        )
+    };
+    managed_worker::execute_command(program, &args, cwd, cancel, timeout)
 }

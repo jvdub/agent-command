@@ -23,6 +23,8 @@ export function mountRunExecution(
   let execution: Awaited<ReturnType<typeof nativeExecution.list>>[number] | undefined;
   let signature = "";
   let checked = false;
+  const dialog = panel.closest("dialog");
+  const visible = () => panel.isConnected && (dialog?.open ?? true);
   panel.append(heading, status, provider, action, attempts);
 
   function render() {
@@ -37,15 +39,45 @@ export function mountRunExecution(
     action.textContent = active ? "Cancel execution" : retry ? "Retry execution" : "Start execution";
     action.disabled = !checked || (!active && (!approvedRevision || workspaceId === undefined
       || Boolean(execution && (!retry || execution.approvedRevision !== approvedRevision))));
-    attempts.replaceChildren(...(execution?.attempts ?? []).map((attempt) => {
-      const row = document.createElement("li");
-      row.textContent = `${attempt.ticketId} · ${attempt.role} · ${attempt.status}`;
-      return row;
-    }));
+    for (const attempt of execution?.attempts ?? []) {
+      let row = attempts.querySelector<HTMLLIElement>(`[data-attempt-id="${attempt.id}"]`);
+      if (!row) {
+        row = document.createElement("li");
+        row.dataset.attemptId = String(attempt.id);
+        attempts.append(row);
+      }
+      let label = row.querySelector("summary, span");
+      if (!label || (attempt.status !== "running" && label.tagName === "SPAN")) {
+        label = document.createElement(attempt.status === "running" ? "span" : "summary");
+        row.replaceChildren();
+        if (attempt.status === "running") {
+          row.append(label);
+        } else {
+          const details = document.createElement("details");
+          const evidence = document.createElement("pre");
+          evidence.className = "managed-attempt-evidence";
+          details.append(label, evidence);
+          row.append(details);
+          details.addEventListener("toggle", async () => {
+            if (!details.open) {
+              evidence.textContent = "";
+              return;
+            }
+            evidence.textContent = "Loading evidence…";
+            try {
+              const output = await nativeExecution.evidence(runId, attempt.id);
+              if (details.open && details.isConnected && visible()) evidence.textContent = output ?? "No evidence available.";
+            } catch {
+              if (details.open && details.isConnected && visible()) evidence.textContent = "Evidence could not be loaded.";
+            }
+          });
+        }
+      }
+      label.textContent = `${attempt.ticketId} · ${attempt.role} · ${attempt.status}`;
+    }
   }
-
   async function refresh() {
-    if (!panel.isConnected) return;
+    if (!visible()) return;
     try {
       const current = (await nativeExecution.list()).find((entry) => entry.runId === runId);
       const nextSignature = JSON.stringify(current ?? null);
@@ -56,9 +88,12 @@ export function mountRunExecution(
         render();
       }
     } catch {
+      signature = "";
+      checked = false;
+      action.disabled = true;
       status.textContent = "Execution status unavailable.";
     } finally {
-      if (panel.isConnected) window.setTimeout(() => void refresh(), 1000);
+      if (visible()) window.setTimeout(() => void refresh(), 1000);
     }
   }
 

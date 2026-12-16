@@ -1,6 +1,6 @@
 // Injected only in a native-smoke app with an isolated profile.
 (() => {
-  const deadline = Date.now() + 30000;
+  const deadline = Date.now() + 60000;
   const invoke = (...args) => window.__TAURI_INTERNALS__.invoke(...args);
   const marker = "private-terminal-profile-fixture";
   const find = (selector) => document.querySelector(selector);
@@ -282,6 +282,9 @@
         verificationGuidance: ["Run setup flow"], contextNotes: ["Keep existing failures visible"],
       }])));
       await approve(9);
+      await waitFor(() => idle() && find("#managed-execution-action")?.textContent === "Start execution"
+        && !find("#managed-execution-action").disabled, "start approved execution");
+      find("#managed-execution-action").click();
     }
     await waitFor(() => idle() && find("#managed-run-phase"), "restored review controls");
     const run = await runAt(9);
@@ -290,6 +293,29 @@
         || run.artifacts.map((entry) => entry.revision).join(",") !== "2,3,4,6,8"
         || !run.approvals[1].testSeamsConfirmed) {
       throw new Error("Missing exact approved Managed Run artifacts");
+    }
+    const execution = await waitFor(async () => {
+      const item = (await invoke("run_execution_list")).find((entry) => entry.runId === run.id);
+      if (item?.status === "failed") throw new Error("Managed Run fixture execution failed");
+      return item?.status === "succeeded" && item;
+    }, "successful Managed Run execution");
+    await waitFor(() => find("#managed-execution-status")?.textContent.toLowerCase().includes("succeeded"),
+      "successful run review status");
+    if (execution.attempts.length !== 2 || execution.attempts.some((item) => item.status !== "succeeded")) {
+      throw new Error("Expected one successful implementation and one successful verification attempt");
+    }
+    await waitFor(() => find('#work-graph-canvas [data-run-status="succeeded"]'), "successful Work Graph status");
+    const attemptId = execution.attempts[0].id;
+    const evidence = await invoke("run_execution_evidence", { runId: run.id, attemptId });
+    if (agenticProfileSmokePhase === "restore-unprotected") {
+      if (evidence !== null) throw new Error("Unprotected worker evidence survived relaunch");
+    } else if (!evidence?.includes("managed-worker-fixture")) {
+      throw new Error("Readable worker evidence was missing the fixture output");
+    } else {
+      const summary = await waitFor(() => find(`[data-attempt-id="${attemptId}"] summary`), "worker attempt evidence control");
+      summary.click();
+      await waitFor(() => find(`[data-attempt-id="${attemptId}"] .managed-attempt-evidence`)?.textContent.includes("managed-worker-fixture"),
+        "readable worker evidence preview");
     }
     if (!write) {
       const beta = (await invoke("terminal_list")).find((item) => item.label === "Profile beta");
@@ -319,7 +345,7 @@
       if (agenticProfileSmokePhase !== "write") await checkSessionLink(false);
       await invoke("health", { diagnostic: "profile-smoke-ready" });
     } catch (error) {
-      await invoke("health", { diagnostic: `profile-smoke-error: ${error instanceof Error ? error.stack : JSON.stringify(error)}` });
+      await invoke("health", { diagnostic: `profile-smoke-error: ${error instanceof Error ? error.message : JSON.stringify(error)}` });
     }
   }, { once: true });
 })();

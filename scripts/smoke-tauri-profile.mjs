@@ -32,7 +32,7 @@ async function launch(phase) {
   const closed = once(app, "exit");
   let closedCode;
   void closed.then(([code]) => { closedCode = code; }, () => {});
-  const deadline = Date.now() + 35000;
+  const deadline = Date.now() + 65000;
   try {
     while (closedCode === undefined) {
       const failure = await readFile(diagnostics, "utf8").catch(() => "");
@@ -99,9 +99,31 @@ try {
   if (runs.includes('shape-private-conversation') || runs.includes('Initial reviewed vocabulary')) {
     throw new Error('Raw Shape evidence leaked into the Managed Run profile');
   }
+  const executionsPath = join(profile, "managed-executions.json");
+  const executions = await readFile(executionsPath, "utf8");
+  const [execution] = JSON.parse(executions).executions;
+  if (execution?.status !== "succeeded"
+      || await readFile(join(execution.config.worktree, "fixture.txt"), "utf8") !== "managed-worker-fixture"
+      || git("show", "HEAD:CONTEXT.md").toString() !== "Baseline domain vocabulary\n") {
+    throw new Error("Worker output or original Git revision did not match expectations");
+  }
+  const evidenceDirectory = join(profile, "protected-worker-evidence");
+  const evidenceFiles = (await readdir(evidenceDirectory).catch((error) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  })).filter((name) => name.endsWith(".sealed"));
+  if (unavailable ? evidenceFiles.length !== 0 : evidenceFiles.length !== 2) {
+    throw new Error("Worker evidence persisted contrary to protection availability");
+  }
+  const sealedEvidence = await Promise.all(evidenceFiles.map((name) => readFile(join(evidenceDirectory, name))));
+  if (executions.includes("managed-worker-fixture")
+      || sealedEvidence.some((file) => file.includes("managed-worker-fixture"))) {
+    throw new Error("Raw worker output leaked into the Managed Run profile");
+  }
   await launch(unavailable ? "restore-unprotected" : "restore");
   if (graph !== await readFile(graphPath, 'utf8')) throw new Error('Graph changed across restart');
   if (runs !== await readFile(runsPath, 'utf8')) throw new Error('Managed Runs changed across restart');
+  if (executions !== await readFile(executionsPath, 'utf8')) throw new Error('Executions changed across restart');
   await verifyDiagnostics();
   console.log(`Relaunch restored stopped sessions and preferences with history protection ${unavailable ? "unavailable" : "available"}`);
 } finally {

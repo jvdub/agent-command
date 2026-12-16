@@ -50,3 +50,11 @@
     grid-template-rows: max-content 60vh max-content;
   }
 }
+
+#graph-dialog .managed-attempt-evidence {
+  max-height: 18rem;
+  margin: 0.5rem 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

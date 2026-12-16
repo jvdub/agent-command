@@ -340,7 +340,14 @@ pub async fn run_execution_start(
             }
         })?;
         let run = run.clone();
+        #[cfg(feature = "native-smoke")]
+        let smoke = window.state::<super::Profile>().profile_smoke;
         tauri::async_runtime::spawn_blocking(move || {
+            #[cfg(feature = "native-smoke")]
+            if smoke {
+                let _ = runner.drive_smoke(&run);
+                return;
+            }
             let _ = runner.drive(&run);
         });
         Ok(execution)
@@ -357,13 +364,15 @@ use crate::infrastructure::managed_worker::Provider;
 pub struct RunnerState {
     directory: PathBuf,
     inner: Mutex<Option<Runner>>,
+    evidence_protection: bool,
     shutting_down: std::sync::atomic::AtomicBool,
 }
 
 impl RunnerState {
-    pub fn new(directory: PathBuf) -> Self {
+    pub fn new(directory: PathBuf, evidence_protection: bool) -> Self {
         Self {
             directory,
+            evidence_protection,
             inner: Mutex::default(),
             shutting_down: std::sync::atomic::AtomicBool::new(false),
         }
@@ -382,7 +391,7 @@ impl RunnerState {
         }
         let runner = match inner.as_ref() {
             Some(runner) => runner,
-            None => inner.insert(Runner::open(&self.directory)?),
+            None => inner.insert(Runner::open(&self.directory, self.evidence_protection)?),
         };
         Ok(runner.clone())
     }
@@ -413,4 +422,20 @@ impl RunnerState {
         }
         Ok(())
     }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn run_execution_evidence(
+    window: WebviewWindow,
+    run_id: String,
+    attempt_id: u32,
+) -> Result<Option<String>, RunError> {
+    run_task(window, move |window, _| {
+        window
+            .state::<RunnerState>()
+            .get()?
+            .evidence(&run_id, attempt_id)
+    })
+    .await
 }

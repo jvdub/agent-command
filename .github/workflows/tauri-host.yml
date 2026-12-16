@@ -62,6 +62,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           bash scripts/with-tauri-test-keyring.sh cargo test --release --locked --manifest-path src-tauri/Cargo.toml --lib persistence::tests -- --include-ignored
+          bash scripts/with-tauri-test-keyring.sh cargo test --release --locked --manifest-path src-tauri/Cargo.toml --lib worker_evidence::tests -- --include-ignored
           bash scripts/with-tauri-test-keyring.sh node scripts/smoke-tauri-profile.mjs ./src-tauri/target/release/agentic-command
           dbus-run-session -- xvfb-run --auto-servernum node scripts/smoke-tauri-profile.mjs ./src-tauri/target/release/agentic-command --unavailable
       - if: runner.os == 'Windows'

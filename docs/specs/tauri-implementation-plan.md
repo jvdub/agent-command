@@ -139,6 +139,9 @@ Include terminal file links in this slice. Resolve local paths and VS Code file 
 - **Deliver** protected evidence storage, retention, and graph-to-run status updates. Port the native workflow smoke scenario to Tauri.
 - **Verify** by completing a fixture run from the UI and checking status in both graph and run views. Confirm evidence can be read with protection available, is omitted from disk when protection is unavailable, and retention removes only eligible artifacts. Run a benign coding task with each supported local provider on a disposable repository. Record provider and platform results and keep unavailable checks open.
 
+- **Current implementation** Worker evidence uses OS-backed protection with a bounded in-memory fallback. Retention runs at profile open and removes only eligible artifacts older than 30 days. The review UI loads evidence on demand and Work Graph reflects the same native execution status. The native workflow uses disposable repositories and deterministic worker fixtures.
+- **Live provider checks** Codex 0.178.0-alpha.5 on Windows launched and responded but did not create the requested fixture file. Codex 0.137.0 on Ubuntu under WSL returned a failed worker outcome on the same task. Claude and OpenCode executables were unavailable on both test hosts. The live provider gate remains open.
+
 ### 5. Package and cut over
 
 **Implement:** Make the Tauri app the default dev and release entry point. Package a Windows installer and a Linux package for the chosen supported distro. Update the README, release checklist, privacy documentation, and third-party notices for the new runtime. Remove Electron dependencies, preload generation, and Electron launcher code after the replacement tests cover the ported workflows. Keep useful renderer tests and fixtures.

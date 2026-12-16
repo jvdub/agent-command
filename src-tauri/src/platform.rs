@@ -41,7 +41,10 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
             .is_ok_and(|value| value == "1");
     app.state::<Session>()
         .open_profile(profile_directory.clone(), !disable_protection)?;
-    app.manage(runs::RunnerState::new(profile_directory.clone()));
+    app.manage(runs::RunnerState::new(
+        profile_directory.clone(),
+        !disable_protection,
+    ));
     app.manage(runs::RunState::new(profile_directory.clone()));
     app.manage(graph::GraphState::new(profile_directory));
     let window = app

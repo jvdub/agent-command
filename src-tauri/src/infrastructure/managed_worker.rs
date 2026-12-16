@@ -474,3 +474,45 @@ fn verification_ignores_quoted_requests_and_tool_output() {
     assert!(!verified(br#"{"type":"item.completed","item":{"type":"command_execution","output":"AGENTIC_VERIFY_PASSED"}}"#));
     assert!(verified(br#"{"type":"item.completed","item":{"type":"agent_message","text":"Checks passed.\nAGENTIC_VERIFY_PASSED"}}"#));
 }
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a local authenticated Codex CLI"]
+fn codex_completes_benign_disposable_repository_fixture() {
+    let root = tempfile::tempdir().unwrap();
+    assert!(std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(root.path())
+        .status()
+        .unwrap()
+        .success());
+    let outcome = execute(Provider::Codex, Role::Implement, root.path(),
+        "Create a file called greeting.txt containing exactly hello. Do not change any other files.",
+        &AtomicBool::new(false), Duration::from_secs(75)).unwrap();
+    assert_eq!(outcome.state, State::Succeeded);
+    if !root.path().join("greeting.txt").is_file() {
+        let text = String::from_utf8_lossy(&outcome.output);
+        for line in text.lines() {
+            let Some(start) = line.find('{') else {
+                continue;
+            };
+            let Some(end) = line.rfind('}') else {
+                continue;
+            };
+            if start >= end {
+                continue;
+            }
+            if let Ok(event) = serde_json::from_str::<serde_json::Value>(&line[start..=end]) {
+                if event["item"]["type"] == "agent_message" {
+                    eprintln!("Provider fixture response: {}", event["item"]["text"]);
+                }
+            }
+        }
+    }
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("greeting.txt"))
+            .unwrap()
+            .trim(),
+        "hello"
+    );
+}

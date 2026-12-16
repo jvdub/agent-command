@@ -74,6 +74,7 @@ export const nativeRuns = {
 export const nativeExecution = {
   list: () => unwrap(commands.runExecutionList()),
   cancel: (runId: string) => unwrap(commands.runExecutionCancel(runId)),
+  evidence: (runId: string, attemptId: number) => unwrap(commands.runExecutionEvidence(runId, attemptId)),
   start: (...args: Parameters<typeof commands.runExecutionStart>) =>
     unwrap(commands.runExecutionStart(...args)),
 };
