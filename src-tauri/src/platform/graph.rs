@@ -65,5 +65,21 @@ pub async fn graph_dispatch(
     window: WebviewWindow,
     command: GraphCommand,
 ) -> Result<GraphResult, GraphError> {
-    graph_task(window, move |graph| graph.dispatch(command)).await
+    let caller = window.clone();
+    graph_task(window, move |graph| {
+        if matches!(&command, GraphCommand::ArchiveInitiative { .. })
+            && caller
+                .state::<super::runs::RunnerState>()
+                .active(None)
+                .map_err(|_| {
+                    GraphError::Unavailable("Cannot check Managed Run execution.".into())
+                })?
+        {
+            return Err(GraphError::Rejected(
+                "Cancel active execution before archiving.".into(),
+            ));
+        }
+        graph.dispatch(command)
+    })
+    .await
 }

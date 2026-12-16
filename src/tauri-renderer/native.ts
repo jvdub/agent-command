@@ -70,3 +70,10 @@ export const nativeRuns = {
   dispatch: (command: import("./generated/bindings").RunCommand_Deserialize) =>
     unwrap(commands.runDispatch(command)),
 };
+
+export const nativeExecution = {
+  list: () => unwrap(commands.runExecutionList()),
+  cancel: (runId: string) => unwrap(commands.runExecutionCancel(runId)),
+  start: (...args: Parameters<typeof commands.runExecutionStart>) =>
+    unwrap(commands.runExecutionStart(...args)),
+};

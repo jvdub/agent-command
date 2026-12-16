@@ -132,6 +132,8 @@ Include terminal file links in this slice. Resolve local paths and VS Code file 
 - **Deliver** the existing provider boundary, bounded workers, worktree ownership, scheduling, usage accounting, cancellation, retry, and recovery. Use deterministic local fixtures that edit disposable repositories and report controlled outcomes.
 - **Verify** with a successful fixture, a fixture that fails once, and a fixture that blocks until cancelled. Assert recorded transitions, attempt counts, usage totals, and child cleanup. Interrupt the app during a run and confirm recovery reports a consistent state without launching duplicate work. Check that worktree operations preserve unrelated edits and respect the approved scope.
 
+- **Current implementation** Execution starts only after approval of the exact Tickets revision. One worker runs at a time in a detached worktree with the approved Shape documentation committed. The journal retains attempts and usage. A restarted app reports interrupted work without resuming it, and Linux blocks retry of an interrupted execution until worker cleanup can be confirmed. Live provider and Windows launcher checks remain open for M4.5.
+
 #### M4.5 — Protect evidence and verify the full workflow
 
 - **Deliver** protected evidence storage, retention, and graph-to-run status updates. Port the native workflow smoke scenario to Tauri.

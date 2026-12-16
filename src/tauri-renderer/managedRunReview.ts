@@ -1,3 +1,4 @@
+import { mountRunExecution } from "./managedRunExecution";
 import { nativeRuns } from "./native";
 import type { LinkedSession_Serialize, RunArtifact, SelectedWorkspace } from "./generated/bindings";
 
@@ -193,7 +194,15 @@ export async function mountRunReview(
 
   function render() {
     panel.replaceChildren(heading);
-    if (run) renderReview(run);
+    if (run) {
+      renderReview(run);
+      if (phase === "tickets") {
+        const execution = document.createElement("section");
+        panel.append(execution);
+        mountRunExecution(execution, run.id, run.approvals.find((item) => item.phase === "tickets")?.artifactRevision,
+          workspace?.id, interact);
+      }
+    }
     else panel.append(button("managed-run-create", "Create Managed Run", () => void interact(async () => {
       run = await nativeRuns.dispatch({ type: "create", initiativeId, nodeId, title });
       render();

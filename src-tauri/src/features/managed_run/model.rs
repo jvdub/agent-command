@@ -121,3 +121,19 @@ pub enum RunError {
     Conflict(String),
     Storage(String),
 }
+
+impl ManagedRun {
+    /// Resolve the exact approved artifacts used to construct execution prompts.
+    pub(crate) fn approved_artifact(&self, phase: RunPhase) -> Option<&RunArtifact> {
+        let approval = self
+            .approvals
+            .iter()
+            .find(|approval| approval.phase == phase)?;
+        self.artifacts
+            .iter()
+            .find(|entry| {
+                entry.revision == approval.artifact_revision && entry.artifact.phase() == phase
+            })
+            .map(|entry| &entry.artifact)
+    }
+}

@@ -73,6 +73,11 @@ pub async fn run_dispatch(
                     .iter()
                     .find(|run| &run.id == run_id)
                     .ok_or_else(|| RunError::Rejected("Managed Run unavailable.".into()))?;
+                if window.state::<RunnerState>().active(Some(run_id))? {
+                    return Err(RunError::Conflict(
+                        "Cancel execution before editing this run.".into(),
+                    ));
+                }
                 (&run.initiative_id, &run.node_id)
             }
         };
@@ -143,19 +148,11 @@ pub async fn run_dispatch(
                         .list()
                         .iter()
                         .find(|run| &run.id == run_id)
-                        .and_then(|run| {
-                            let approved = run
-                                .approvals
-                                .iter()
-                                .find(|item| item.phase == RunPhase::Shape)?;
-                            run.artifacts
-                                .iter()
-                                .find(|item| item.revision == approved.artifact_revision)
-                        })
+                        .and_then(|run| run.approved_artifact(RunPhase::Shape))
                         .ok_or_else(|| {
                             RunError::Rejected("Approve Shape before advancing.".into())
                         })?;
-                    match &shape.artifact {
+                    match shape {
                         RunArtifact::Shape {
                             conversation_revision,
                             documentation_revision,
@@ -259,4 +256,161 @@ pub async fn run_capture_shape(
         })
     })
     .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn run_execution_list(window: WebviewWindow) -> Result<Vec<Execution>, RunError> {
+    run_task(window, |window, _| {
+        window.state::<RunnerState>().get()?.list()
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn run_execution_cancel(window: WebviewWindow, run_id: String) -> Result<(), RunError> {
+    run_task(window, move |window, _| {
+        window.state::<RunnerState>().get()?.cancel(&run_id)?;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn run_execution_start(
+    window: WebviewWindow,
+    run_id: String,
+    revision: u32,
+    workspace_id: u32,
+    provider: Provider,
+    retry: bool,
+) -> Result<Execution, RunError> {
+    run_task(window, move |window, runs| {
+        let run = runs
+            .list()
+            .iter()
+            .find(|run| run.id == run_id)
+            .ok_or_else(|| RunError::Rejected("Managed Run unavailable.".into()))?;
+        let RunArtifact::Shape {
+            conversation_revision,
+            documentation_revision,
+            ..
+        } = run
+            .approved_artifact(RunPhase::Shape)
+            .ok_or_else(capture_unavailable)?
+        else {
+            return Err(capture_unavailable());
+        };
+        let state = window.state::<RunState>();
+        let workspace = window.state::<Workspace>();
+        let repository = workspace
+            .resolve(workspace_id, "")
+            .map_err(|_| RunError::Rejected("Select the approved repository again.".into()))?;
+        let runner = window.state::<RunnerState>().get()?;
+        let execution = super::graph::with_graph(window, |graph| {
+            let captures = state.captures.lock().map_err(|_| capture_unavailable())?;
+            let capture = captures
+                .get(&run_id)
+                .filter(|capture| capture.workspace_id == workspace_id)
+                .ok_or_else(capture_unavailable)?;
+            verify_link(
+                graph,
+                &run.initiative_id,
+                &run.node_id,
+                &capture.session_key,
+            )?;
+            capture.verify(
+                &window.state::<Session>(),
+                &workspace,
+                *conversation_revision,
+                documentation_revision,
+            )?;
+            if retry {
+                runner.retry(run, revision, &repository)
+            } else {
+                runner.queue(
+                    run,
+                    revision,
+                    &repository,
+                    provider,
+                    Some(capture.documentation()),
+                )
+            }
+        })?;
+        let run = run.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let _ = runner.drive(&run);
+        });
+        Ok(execution)
+    })
+    .await
+}
+
+use crate::features::managed_run::{
+    execution::{Execution, Status},
+    runner::Runner,
+};
+use crate::infrastructure::managed_worker::Provider;
+
+pub struct RunnerState {
+    directory: PathBuf,
+    inner: Mutex<Option<Runner>>,
+    shutting_down: std::sync::atomic::AtomicBool,
+}
+
+impl RunnerState {
+    pub fn new(directory: PathBuf) -> Self {
+        Self {
+            directory,
+            inner: Mutex::default(),
+            shutting_down: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    fn get(&self) -> Result<Runner, RunError> {
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|_| RunError::Storage("Execution unavailable.".into()))?;
+        if self
+            .shutting_down
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            return Err(RunError::Rejected("Application is shutting down.".into()));
+        }
+        let runner = match inner.as_ref() {
+            Some(runner) => runner,
+            None => inner.insert(Runner::open(&self.directory)?),
+        };
+        Ok(runner.clone())
+    }
+
+    pub(super) fn active(&self, run_id: Option<&str>) -> Result<bool, RunError> {
+        let inner = self
+            .inner
+            .lock()
+            .map_err(|_| RunError::Storage("Execution unavailable.".into()))?;
+        let Some(runner) = inner.as_ref() else {
+            return Ok(false);
+        };
+        Ok(runner.list()?.iter().any(|execution| {
+            run_id.is_none_or(|id| execution.run_id == id)
+                && matches!(execution.status, Status::Queued | Status::Running)
+        }))
+    }
+
+    pub fn shutdown(&self) -> Result<(), RunError> {
+        self.shutting_down
+            .store(true, std::sync::atomic::Ordering::Release);
+        let inner = self
+            .inner
+            .lock()
+            .map_err(|_| RunError::Storage("Execution unavailable.".into()))?;
+        if let Some(runner) = inner.as_ref() {
+            runner.shutdown()?;
+        }
+        Ok(())
+    }
 }

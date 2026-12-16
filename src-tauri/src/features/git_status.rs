@@ -80,7 +80,80 @@ fn git(root: &Path, args: &[&str]) -> Option<Vec<u8>> {
 }
 
 /// Review the recognized documentation in the explicitly granted repository.
-pub(crate) fn shape_documentation(root: &Path) -> Option<Vec<u8>> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ShapeDocumentation {
+    pub preview: Vec<u8>,
+    files: Vec<(String, Option<Vec<u8>>)>,
+}
+impl ShapeDocumentation {
+    #[cfg(test)]
+    pub fn fixture(preview: &[u8]) -> Self {
+        Self {
+            preview: preview.to_vec(),
+            files: Vec::new(),
+        }
+    }
+
+    /// Apply the reviewed bytes to a newly created and verified worktree.
+    pub fn paths(&self) -> impl Iterator<Item = String> + '_ {
+        self.files.iter().map(|(path, _)| path.clone())
+    }
+
+    pub fn base_revision(&self) -> Option<&str> {
+        std::str::from_utf8(self.preview.split(|&byte| byte == b'\n').next()?).ok()
+    }
+
+    pub fn materialize(&self, worktree: &Path) -> Option<()> {
+        for (relative, bytes) in &self.files {
+            let target = worktree.join(relative);
+            let mut parent = worktree.to_owned();
+            let segments = Path::new(relative).components();
+            for part in segments.take(Path::new(relative).components().count().saturating_sub(1)) {
+                let Component::Normal(name) = part else {
+                    return None;
+                };
+                parent.push(name);
+                match parent.symlink_metadata() {
+                    Ok(info)
+                        if info.is_dir() && parent.canonicalize().ok()?.starts_with(worktree) =>
+                    {
+                        ()
+                    }
+                    Ok(_) => return None,
+                    Err(error)
+                        if error.kind() == std::io::ErrorKind::NotFound && bytes.is_some() =>
+                    {
+                        std::fs::create_dir(&parent).ok()?
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+                    Err(_) => return None,
+                }
+            }
+            match target.symlink_metadata() {
+                Ok(info) if info.is_file() && target.canonicalize().ok()?.starts_with(worktree) => {
+                    ()
+                }
+                Ok(_) => return None,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                Err(_) => return None,
+            }
+            if let Some(bytes) = bytes {
+                let mut temporary = tempfile::NamedTempFile::new_in(target.parent()?).ok()?;
+                std::io::Write::write_all(temporary.as_file_mut(), bytes).ok()?;
+                temporary.persist(target).ok()?;
+            } else if let Err(error) = std::fs::remove_file(target) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    return None;
+                }
+            }
+        }
+        Some(())
+    }
+}
+
+pub(crate) fn shape_documentation(root: &Path) -> Option<ShapeDocumentation> {
+    let canonical = root.canonicalize().ok()?;
+    let root = canonical.as_path();
     if git(root, &["rev-parse", "--show-prefix"])? != b"\n" {
         return None;
     }
@@ -105,6 +178,7 @@ pub(crate) fn shape_documentation(root: &Path) -> Option<Vec<u8>> {
     if paths.len() > 128 {
         return None;
     }
+    let mut files = Vec::new();
     for path in paths {
         let relative = Path::new(path);
         if !relative
@@ -115,7 +189,7 @@ pub(crate) fn shape_documentation(root: &Path) -> Option<Vec<u8>> {
         }
         let target = root.join(relative);
         evidence.extend(format!("\n--- {path:?} ---\n").as_bytes());
-        match target.symlink_metadata() {
+        let bytes = match target.symlink_metadata() {
             Ok(metadata)
                 if metadata.is_file()
                     && root
@@ -125,13 +199,18 @@ pub(crate) fn shape_documentation(root: &Path) -> Option<Vec<u8>> {
                         .is_some_and(|file| file.starts_with(root)) =>
             {
                 let mut file = std::fs::File::open(target).ok()?.take(MAX_STATUS_BYTES + 1);
-                file.read_to_end(&mut evidence).ok()?;
+                let mut bytes = Vec::new();
+                file.read_to_end(&mut bytes).ok()?;
+                evidence.extend_from_slice(&bytes);
+                Some(bytes)
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                evidence.extend_from_slice(b"(deleted)\n")
+                evidence.extend_from_slice(b"(deleted)\n");
+                None
             }
             _ => return None,
-        }
+        };
+        files.push((path.to_owned(), bytes));
         if evidence.len() as u64 > MAX_STATUS_BYTES {
             return None;
         }
@@ -153,7 +232,10 @@ pub(crate) fn shape_documentation(root: &Path) -> Option<Vec<u8>> {
             }
         }
     }
-    Some(evidence)
+    Some(ShapeDocumentation {
+        preview: evidence,
+        files,
+    })
 }
 
 fn is_shape_document(path: &str) -> bool {

@@ -31,6 +31,8 @@ jobs:
       - run: node --experimental-strip-types --test scripts/test-tauri-desktop-shortcuts.mjs
       - run: node --experimental-strip-types --test scripts/test-tauri-editor-links.mjs
       - run: npm run tauri:build -- --features native-smoke
+      - if: runner.os == 'Linux'
+        run: node scripts/smoke-managed-worker-lifetime.mjs ./src-tauri/target/release/agentic-command
       - run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml --lib
       - run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml --lib export_ipc_bindings -- --ignored
       - run: git diff --exit-code -- src/tauri-renderer/generated/bindings.ts

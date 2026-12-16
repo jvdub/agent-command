@@ -8,7 +8,7 @@ pub(crate) struct Sources {
     root: PathBuf,
     process: Option<u32>,
     conversation: Vec<u8>,
-    documentation: Vec<u8>,
+    documentation: git_status::ShapeDocumentation,
 }
 
 #[derive(Clone, Serialize, specta::Type)]
@@ -69,7 +69,7 @@ impl Capture {
             session_key.as_bytes(),
             sources.root.as_os_str().as_encoded_bytes(),
             conversation.as_slice(),
-            &sources.documentation,
+            &sources.documentation.preview,
         ] {
             hash.update(part.len().to_le_bytes());
             hash.update(part);
@@ -83,7 +83,7 @@ impl Capture {
             conversation_revision,
             documentation_revision,
             conversation: String::from_utf8_lossy(&sources.conversation).into_owned(),
-            documentation: String::from_utf8_lossy(&sources.documentation).into_owned(),
+            documentation: String::from_utf8_lossy(&sources.documentation.preview).into_owned(),
         };
         Ok(Self {
             session_key,
@@ -91,6 +91,10 @@ impl Capture {
             sources,
             review,
         })
+    }
+
+    pub fn documentation(&self) -> &git_status::ShapeDocumentation {
+        &self.sources.documentation
     }
 
     pub fn verify(
@@ -123,7 +127,7 @@ mod tests {
             root: PathBuf::from("repository"),
             process: Some(1),
             conversation: b"answer".to_vec(),
-            documentation: b"decision".to_vec(),
+            documentation: git_status::ShapeDocumentation::fixture(b"decision"),
         };
         let review = |key: &str, sources| Capture::new(key.into(), 1, sources).unwrap().review;
         let original = review("session", source.clone());
@@ -133,7 +137,7 @@ mod tests {
                 ..source.clone()
             },
             Sources {
-                documentation: b"edited decision".to_vec(),
+                documentation: git_status::ShapeDocumentation::fixture(b"edited decision"),
                 ..source.clone()
             },
             Sources {
