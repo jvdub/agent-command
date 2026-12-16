@@ -83,9 +83,8 @@ jobs:
           $sevenZip = Join-Path $env:ProgramFiles '7-Zip/7z.exe'
           & $sevenZip x "-o$destination" $packages[0].FullName
           $binary = @(Get-ChildItem -LiteralPath $destination -Recurse -Filter agentic-command.exe)
-          if ($binary.Count -ne 1 -or (Get-FileHash $binary[0].FullName).Hash -ne (Get-FileHash src-tauri/target/release/agentic-command.exe).Hash) {
-            throw "Installer payload differs from release binary"
-          }
+          if ($binary.Count -ne 1) { throw "Expected one packaged executable" }
+          node scripts/verify-tauri-package-payload.mjs nsis src-tauri/target/release/agentic-command.exe $binary[0].FullName
           ./scripts/smoke-tauri-host.ps1 -Binary $binary[0].FullName *>&1 | Tee-Object smoke-logs/packaged-host.log
       - name: Verify Ubuntu package content
         if: runner.os == 'Linux'
@@ -96,7 +95,7 @@ jobs:
           [[ ${#packages[@]} == 1 ]]
           dpkg-deb --info "${packages[0]}"
           dpkg-deb --extract "${packages[0]}" "$RUNNER_TEMP/tauri-deb-content"
-          cmp src-tauri/target/release/agentic-command "$RUNNER_TEMP/tauri-deb-content/usr/bin/agentic-command"
+          node scripts/verify-tauri-package-payload.mjs deb src-tauri/target/release/agentic-command "$RUNNER_TEMP/tauri-deb-content/usr/bin/agentic-command"
           bash scripts/smoke-tauri-host.sh --binary "$RUNNER_TEMP/tauri-deb-content/usr/bin/agentic-command" 2>&1 | tee smoke-logs/packaged-host.log
       - uses: actions/upload-artifact@v4
         with:
