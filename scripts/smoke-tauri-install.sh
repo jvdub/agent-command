@@ -24,13 +24,14 @@ remove_package() {
 launchers=()
 trap remove_package EXIT
 sudo apt-get update
-sudo apt-get install -y dbus xvfb xauth webkit2gtk-driver "$package"
+sudo apt-get install -y dbus xvfb xauth webkit2gtk-driver xdotool python3-pyatspi openbox "$package"
 [[ -x /usr/bin/agentic-command ]]
 mapfile -t launchers < <(dpkg-query -L agentic-command | grep -E "^/usr/share/applications/[^/]+\.desktop$")
 [[ ${#launchers[@]} -eq 1 && -f ${launchers[0]} ]]
 bash scripts/smoke-tauri-host.sh --binary /usr/bin/agentic-command
 bash scripts/smoke-tauri-host.sh --binary /usr/bin/agentic-command
 dbus-run-session -- xvfb-run --auto-servernum node scripts/smoke-installed-profile.mjs /usr/bin/agentic-command
+bash scripts/smoke-installed-editor-ubuntu.sh /usr/bin/agentic-command
 dbus-run-session -- xvfb-run --auto-servernum node scripts/benchmark-desktop-terminal.mjs /usr/bin/agentic-command 3 --tauri-only > install-logs/benchmark.json
 trap - EXIT
 remove_package

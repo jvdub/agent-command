@@ -27,6 +27,26 @@ Three paired trials on Windows 11 Pro x64 build 26300.10253, Node 24.13.0, and I
 | Electron reference | 739.6 ms | 530.5 MiB | 551.9 MiB | 40.5 ms |
 | Tauri package payload | 696.6 ms | 458.8 MiB | 487.9 MiB | 43.4 ms |
 
+## Supplemental Ubuntu payload benchmark
+
+Ubuntu under WSL with WebKitWebDriver and Xvfb completed three Tauri-only trials against the extracted Debian payload. Node 24.16.0, x64, kernel 6.18.58.1-microsoft-standard-WSL2 and Intel Core i9-11950H.
+
+| App | Cold prompt | Idle RSS | Sustained RSS | Loaded echo |
+| --- | ---: | ---: | ---: | ---: |
+| Tauri package payload | 1013.4 ms | 614.4 MiB | 635.6 MiB | 37.0 ms |
+
+These results supplement native installed measurements and do not provide a same-host Electron comparison.
+
+## Windows actual profile isolation
+
+On the physical Windows machine, the Electron profile existed and its sessions document was present. No Tauri profile existed and no matching Electron Agentic Command process was running at the start of the check. Launching the extracted production payload initialized the default Tauri profile separately. The same three top-level Electron JSON files retained identical SHA-256 hashes after the Tauri process exited. No Electron file contents were read into the test output.
+
+The native Windows folder picker and Monaco editor also passed an extracted-release check that opened a disposable folder, saved exact UTF-8 bytes, relaunched and reopened the file.
+
+## Ubuntu actual profile isolation (WSL supplement)
+
+The existing Electron sessions document was present, the Tauri data directory was absent, and no matching Electron process was active. Launching the extracted Debian payload created the separate default data directory. All three Electron top-level JSON files retained identical hashes. The native Ubuntu clean-host isolation check remains separate. The extracted Debian payload also passed the real GTK chooser, Monaco UTF-8 save, and reopen checks in a private X11 session with Openbox and AT-SPI.
+
 ## Verification still open
 
 Clean, installed-app checks and installed benchmarks are pending on both native platforms. The WSL comparison stopped before the first trial because the Electron reference installation was incomplete. The extracted Debian executable passed its launch check independently.
