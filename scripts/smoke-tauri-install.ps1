@@ -26,6 +26,8 @@ try {
     & "$PSScriptRoot/smoke-tauri-host.ps1" -Binary $binary
     node scripts/smoke-installed-profile.mjs $binary
     if ($LASTEXITCODE -ne 0) { throw 'Installed profile isolation check failed.' }
+    node scripts/smoke-installed-editor.mjs $binary
+    if ($LASTEXITCODE -ne 0) { throw 'Installed editor check failed.' }
     node scripts/benchmark-desktop-terminal.mjs $binary 3 --tauri-only | Set-Content -Encoding utf8 install-logs/benchmark.json
     if ($LASTEXITCODE -ne 0) { throw 'Installed terminal benchmark failed.' }
 } finally {

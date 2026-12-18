@@ -42,7 +42,12 @@ try {
         if (-not (Test-ProcessRunning $processId)) { throw "Process $processId never reached the close check (shell and child: $ownedPids)" }
     }
     [IO.File]::WriteAllText((Join-Path $profile 'terminal-exit-ack'), 'close')
-    if (-not $process.WaitForExit(10000)) { throw 'The window closed but the app did not exit in time' }
+    # Allow for bounded Managed Run shutdown plus slow hosted WebView/PTY teardown.
+    if (-not $process.WaitForExit(30000)) {
+        $log = Join-Path $profile 'agentic-command.log'
+        if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 20 | Write-Output }
+        throw 'The window closed but the app did not exit in time'
+    }
     if ($process.ExitCode -ne 0) { throw "App exited with code $($process.ExitCode)" }
     $deadline = [DateTime]::UtcNow.AddSeconds(5)
     while ($ownedPids | Where-Object { Test-ProcessRunning $_ }) {
