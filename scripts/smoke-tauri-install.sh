@@ -32,7 +32,7 @@ bash scripts/smoke-tauri-host.sh --binary /usr/bin/agentic-command
 bash scripts/smoke-tauri-host.sh --binary /usr/bin/agentic-command
 dbus-run-session -- xvfb-run --auto-servernum node scripts/smoke-installed-profile.mjs /usr/bin/agentic-command
 bash scripts/smoke-installed-editor-ubuntu.sh /usr/bin/agentic-command
-dbus-run-session -- xvfb-run --auto-servernum node scripts/benchmark-desktop-terminal.mjs /usr/bin/agentic-command 3 --tauri-only > install-logs/benchmark.json
+AGENTIC_BENCHMARK_OUTPUT=install-logs/benchmark.json dbus-run-session -- xvfb-run --auto-servernum node scripts/benchmark-desktop-terminal.mjs /usr/bin/agentic-command 3 --tauri-only
 trap - EXIT
 remove_package
 profile="${XDG_DATA_HOME:-$HOME/.local/share}/com.jvdub.agentic-command.tauri"

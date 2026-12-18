@@ -24,12 +24,18 @@ try {
     }
     & "$PSScriptRoot/smoke-tauri-host.ps1" -Binary $binary
     & "$PSScriptRoot/smoke-tauri-host.ps1" -Binary $binary
-    node scripts/smoke-installed-profile.mjs $binary
-    if ($LASTEXITCODE -ne 0) { throw 'Installed profile isolation check failed.' }
+
     node scripts/smoke-installed-editor.mjs $binary
     if ($LASTEXITCODE -ne 0) { throw 'Installed editor check failed.' }
-    node scripts/benchmark-desktop-terminal.mjs $binary 3 --tauri-only | Set-Content -Encoding utf8 install-logs/benchmark.json
+    $env:AGENTIC_BENCHMARK_OUTPUT = "install-logs/benchmark.json"
+    try {
+        node scripts/benchmark-desktop-terminal.mjs $binary 3 --tauri-only
+    } finally {
+        Remove-Item Env:AGENTIC_BENCHMARK_OUTPUT -ErrorAction SilentlyContinue
+    }
     if ($LASTEXITCODE -ne 0) { throw 'Installed terminal benchmark failed.' }
+    node scripts/smoke-installed-profile.mjs $binary
+    if ($LASTEXITCODE -ne 0) { throw 'Installed profile isolation check failed.' }
 } finally {
     if (Test-Path -LiteralPath $uninstaller -PathType Leaf) {
         $removal = Start-Process -FilePath $uninstaller -ArgumentList '/S' -WindowStyle Hidden -Wait -PassThru

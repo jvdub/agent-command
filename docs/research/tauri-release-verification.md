@@ -47,6 +47,16 @@ The native Windows folder picker and Monaco editor also passed an extracted-rele
 
 The existing Electron sessions document was present, the Tauri data directory was absent, and no matching Electron process was active. Launching the extracted Debian payload created the separate default data directory. All three Electron top-level JSON files retained identical hashes. The native Ubuntu clean-host isolation check remains separate. The extracted Debian payload also passed the real GTK chooser, Monaco UTF-8 save, and reopen checks in a private X11 session with Openbox and AT-SPI.
 
+## First hosted installed checks
+
+The [0c894b8 hosted run](https://github.com/jvdub/agent-command/actions/runs/50348154693) installed the published Debian package on Ubuntu 24.04.5 LTS and passed launch, default-profile isolation against a seeded Electron fixture, three installed Tauri terminal trials, uninstall, and desktop-launcher removal. The Tauri profile remained after uninstall. The installed package SHA-256 was `8c511366de629d26caffbafad81e7518a65374ce46d99e9d0f7586c1189b00c9`.
+
+| Installed Ubuntu Tauri | Cold prompt | Idle RSS | Sustained RSS | Loaded echo |
+| --- | ---: | ---: | ---: | ---: |
+| AMD EPYC 9V45, Node 22.23.5 | 1022.0 ms | 615.3 MiB | 628.9 MiB | 43.8 ms |
+
+Windows Server 2025 build 26100 installed and launched the NSIS package twice and verified the default profile fixture. Its editor check stopped waiting for WebView2 debugging to initialize. Uninstall cleanup ran. A follow-up run adds launch diagnostics and a longer deadline, and orders the profile test after interactive checks.
+
 ## Verification still open
 
 Clean, installed-app checks and installed benchmarks are pending on both native platforms. The WSL comparison stopped before the first trial because the Electron reference installation was incomplete. The extracted Debian executable passed its launch check independently.

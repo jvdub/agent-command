@@ -1,7 +1,7 @@
 import { _electron as electron, chromium } from "@playwright/test";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { arch, cpus, platform, release, tmpdir, version } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -322,9 +322,13 @@ const medians = Object.fromEntries(Object.entries(results).map(([engine, samples
     key, Number(median(samples.map((sample) => sample[key])).toFixed(1)),
   ])),
 ]));
-console.log(JSON.stringify({
+const report = JSON.stringify({
   host: { os: platform(), version: version(), kernel: release(), arch: arch(), cpu: cpus()[0]?.model },
   node: process.version,
   appBuild: { ...(!tauriOnly && { Electron: "repository source" }), Tauri: basename(binary) },
   trials, medians, results,
-}, null, 2));
+}, null, 2);
+if (process.env.AGENTIC_BENCHMARK_OUTPUT) {
+  await writeFile(process.env.AGENTIC_BENCHMARK_OUTPUT, report + "\n");
+}
+console.log(report);

@@ -37,15 +37,15 @@ async function visit(expected, edit) {
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
     },
     windowsHide: true,
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "inherit"],
   });
   const exited = once(child, "exit");
   void exited.catch(() => {});
   let browser;
   try {
-    const deadline = Date.now() + 15000;
+    const deadline = Date.now() + 45000;
     while (!(await fetch(endpoint + "/json/version").catch(() => null))?.ok) {
-      if (child.exitCode !== null || Date.now() > deadline) throw new Error("WebView2 debugger did not start");
+      if (child.exitCode !== null || Date.now() > deadline) throw new Error(`WebView2 debugger did not start (app exit code: ${child.exitCode})`);
       await Promise.race([exited, wait(100)]);
     }
     browser = await chromium.connectOverCDP(endpoint, { timeout: 10000 });
