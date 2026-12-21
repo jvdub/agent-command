@@ -11,11 +11,11 @@
 
   async function waitFor(predicate, label) {
     const deadline = Date.now() + 12000;
-    while (Date.now() < deadline) {
+    while (true) {
       if (predicate()) return;
+      if (Date.now() >= deadline) throw new Error(`Timed out waiting for ${label}`);
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
-    throw new Error(`Timed out waiting for ${label}`);
   }
 
   function shortcut(target, key, modifiers = {}) {
