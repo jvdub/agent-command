@@ -150,6 +150,7 @@ impl HistoryProtection {
     pub fn unprotect(&self, session_id: u32, ciphertext: &[u8]) -> Option<Vec<u8>> {
         use chacha20poly1305::aead::{Aead, Payload};
         let (nonce, message) = ciphertext.split_at_checked(24)?;
+        let nonce: &[u8; 24] = nonce.try_into().ok()?;
         self.0
             .decrypt(
                 nonce.into(),

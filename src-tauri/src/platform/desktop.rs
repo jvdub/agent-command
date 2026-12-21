@@ -39,7 +39,6 @@ pub fn configure(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::W
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn desktop_read_clipboard(
     window: WebviewWindow,
     app: AppHandle,
@@ -54,7 +53,6 @@ pub async fn desktop_read_clipboard(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn desktop_write_clipboard(
     window: WebviewWindow,
     app: AppHandle,
@@ -70,7 +68,6 @@ pub async fn desktop_write_clipboard(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn desktop_open_url(
     window: WebviewWindow,
     app: AppHandle,

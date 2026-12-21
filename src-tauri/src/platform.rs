@@ -126,7 +126,6 @@ pub struct Health {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn health(
     _window: tauri::WebviewWindow,
     profile: tauri::State<'_, Profile>,
@@ -218,7 +217,6 @@ fn find_harness(name: &str, paths: impl Iterator<Item = PathBuf>) -> Option<Path
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn profile_get_preferences(
     session: tauri::State<'_, Session>,
 ) -> Result<ProfilePreferences, TerminalError> {
@@ -226,7 +224,6 @@ pub fn profile_get_preferences(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn profile_set_selected(
     session: tauri::State<'_, Session>,
     session_id: Option<u32>,
@@ -238,7 +235,6 @@ pub async fn profile_set_selected(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn profile_set_theme(
     session: tauri::State<'_, Session>,
     theme: ProfileTheme,
@@ -247,7 +243,6 @@ pub fn profile_set_theme(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn profile_get_history(
     session: tauri::State<'_, Session>,
     session_id: u32,
@@ -259,7 +254,6 @@ pub async fn profile_get_history(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn terminal_defaults(app: tauri::AppHandle) -> Result<TerminalDefaults, String> {
     let program = if cfg!(windows) {
         "powershell.exe".into()
@@ -292,7 +286,6 @@ pub fn terminal_defaults(app: tauri::AppHandle) -> Result<TerminalDefaults, Stri
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn terminal_start(
     session: tauri::State<'_, Session>,
     request: LaunchRequest,
@@ -305,7 +298,6 @@ pub async fn terminal_start(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn terminal_open_manual(
     session: tauri::State<'_, Session>,
     app: tauri::AppHandle,
@@ -330,7 +322,6 @@ pub async fn terminal_open_manual(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn terminal_restart(
     session: tauri::State<'_, Session>,
     id: u32,
@@ -344,7 +335,6 @@ pub async fn terminal_restart(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn terminal_close(
     session: tauri::State<'_, Session>,
     id: u32,
@@ -353,7 +343,6 @@ pub async fn terminal_close(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn terminal_input(
     session: tauri::State<'_, Session>,
     session_id: u32,
@@ -366,7 +355,6 @@ pub async fn terminal_input(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn terminal_resize(
     session: tauri::State<'_, Session>,
     session_id: u32,
@@ -380,7 +368,6 @@ pub async fn terminal_resize(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn terminal_list(
     session: tauri::State<'_, Session>,
 ) -> Result<Vec<SessionSummary>, TerminalError> {
@@ -388,7 +375,6 @@ pub async fn terminal_list(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn terminal_read(
     session: tauri::State<'_, Session>,
     window: tauri::WebviewWindow,
@@ -429,7 +415,6 @@ pub async fn terminal_read(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn terminal_cancel_read(
     session: tauri::State<'_, Session>,
     window: tauri::WebviewWindow,
@@ -453,7 +438,6 @@ fn assert_terminal_window(window: &tauri::WebviewWindow) -> Result<(), TerminalE
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn terminal_stop(
     session: tauri::State<'_, Session>,
     session_id: u32,

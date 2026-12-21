@@ -47,35 +47,37 @@ pub fn run() {
 }
 
 fn ipc() -> tauri_specta::Builder<tauri::Wry> {
-    tauri_specta::Builder::new().commands(tauri_specta::collect_commands![
-        platform::health,
-        platform::workspace::workspace_pick,
-        platform::workspace::workspace_list,
-        platform::workspace::git_changes,
-        platform::workspace::git_target,
-        platform::workspace::git_send,
-        platform::workspace::editor_open,
-        platform::workspace::editor_save,
-        platform::workspace::editor_resolve_link,
-        platform::desktop::desktop_read_clipboard,
-        platform::desktop::desktop_write_clipboard,
-        platform::desktop::desktop_open_url,
-        platform::profile_get_preferences,
-        platform::profile_set_selected,
-        platform::profile_set_theme,
-        platform::profile_get_history,
-        platform::terminal_defaults,
-        platform::terminal_start,
-        platform::terminal_open_manual,
-        platform::terminal_restart,
-        platform::terminal_close,
-        platform::terminal_input,
-        platform::terminal_resize,
-        platform::terminal_list,
-        platform::terminal_read,
-        platform::terminal_cancel_read,
-        platform::terminal_stop
-    ])
+    tauri_specta::Builder::new()
+        .error_handling(tauri_specta::ErrorHandlingMode::Result)
+        .commands(tauri_specta::collect_commands![
+            platform::health,
+            platform::workspace::workspace_pick,
+            platform::workspace::workspace_list,
+            platform::workspace::git_changes,
+            platform::workspace::git_target,
+            platform::workspace::git_send,
+            platform::workspace::editor_open,
+            platform::workspace::editor_save,
+            platform::workspace::editor_resolve_link,
+            platform::desktop::desktop_read_clipboard,
+            platform::desktop::desktop_write_clipboard,
+            platform::desktop::desktop_open_url,
+            platform::profile_get_preferences,
+            platform::profile_set_selected,
+            platform::profile_set_theme,
+            platform::profile_get_history,
+            platform::terminal_defaults,
+            platform::terminal_start,
+            platform::terminal_open_manual,
+            platform::terminal_restart,
+            platform::terminal_close,
+            platform::terminal_input,
+            platform::terminal_resize,
+            platform::terminal_list,
+            platform::terminal_read,
+            platform::terminal_cancel_read,
+            platform::terminal_stop
+        ])
 }
 
 #[test]

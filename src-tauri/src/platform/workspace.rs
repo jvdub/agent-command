@@ -22,7 +22,6 @@ async fn editor_task<T: Send + 'static>(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn editor_open(
     window: WebviewWindow,
     id: u32,
@@ -35,7 +34,6 @@ pub async fn editor_open(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn editor_save(
     window: WebviewWindow,
     id: u32,
@@ -50,7 +48,6 @@ pub async fn editor_save(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn editor_resolve_link(
     window: WebviewWindow,
     id: u32,
@@ -63,7 +60,6 @@ pub async fn editor_resolve_link(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn workspace_pick(
     window: WebviewWindow,
 ) -> Result<Option<SelectedWorkspace>, WorkspaceError> {
@@ -113,7 +109,6 @@ pub async fn workspace_pick(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn workspace_list(
     window: WebviewWindow,
     id: u32,
@@ -142,7 +137,6 @@ async fn git_task<T: Send + 'static>(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn git_changes(
     window: WebviewWindow,
     id: u32,
@@ -154,7 +148,6 @@ pub async fn git_changes(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn git_target(
     window: WebviewWindow,
     id: u32,
@@ -167,7 +160,6 @@ pub async fn git_target(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn git_send(
     window: WebviewWindow,
     id: u32,

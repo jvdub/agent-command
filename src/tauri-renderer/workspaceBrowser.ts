@@ -72,7 +72,7 @@ export function createWorkspaceBrowser(focusTerminal: () => void) {
     }
   }
   pick.addEventListener("click", pickFolder);
-  toggle.addEventListener("click", () => setVisible(browser.hidden));
+  toggle.addEventListener("click", () => setVisible(Boolean(browser.hidden)));
   document.querySelector("#workspace-refresh")!.addEventListener("click", refresh);
   async function openLink(target: string) {
     const location = parseEditorLink(target);

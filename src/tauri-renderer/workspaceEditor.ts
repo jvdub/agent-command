@@ -1,11 +1,11 @@
 /// <reference types="vite/client" />
-import * as monaco from "monaco-editor/esm/vs/editor/editor.api";
-import "monaco-editor/esm/vs/basic-languages/typescript/typescript.contribution";
-import "monaco-editor/esm/vs/basic-languages/javascript/javascript.contribution";
-import "monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution";
-import "monaco-editor/esm/vs/language/typescript/monaco.contribution";
-import EditorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker";
-import TypescriptWorker from "monaco-editor/esm/vs/language/typescript/ts.worker?worker";
+import * as monaco from "monaco-editor/editor";
+import "monaco-editor/languages/definitions/typescript/register.js";
+import "monaco-editor/languages/definitions/javascript/register.js";
+import "monaco-editor/languages/definitions/markdown/register.js";
+import "monaco-editor/language/typescript/monaco.contribution.js";
+import EditorWorker from "monaco-editor/editor/editor.worker.js?worker";
+import TypescriptWorker from "monaco-editor/language/typescript/ts.worker.js?worker";
 import "./workspaceEditor.css";
 
 interface FileActions {
@@ -58,6 +58,7 @@ export function mountWorkspaceEditor(host: HTMLElement, actions: FileActions) {
   const editor = monaco.editor.create(surface, {
     model: null,
     automaticLayout: true,
+    editContext: false,
     minimap: { enabled: false },
     links: false,
     ariaLabel: "Workspace file",
