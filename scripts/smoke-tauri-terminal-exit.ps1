@@ -42,7 +42,7 @@ try {
         if (-not (Test-ProcessRunning $processId)) { throw "Process $processId never reached the close check (shell and child: $ownedPids)" }
     }
     [IO.File]::WriteAllText((Join-Path $profile 'terminal-exit-ack'), 'close')
-    # Allow for bounded Managed Run shutdown plus slow hosted WebView/PTY teardown.
+    # Allow for slow hosted WebView and PTY teardown.
     if (-not $process.WaitForExit(30000)) {
         $log = Join-Path $profile 'agentic-command.log'
         if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 20 | Write-Output }

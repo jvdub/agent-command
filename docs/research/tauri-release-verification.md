@@ -4,8 +4,8 @@ Use the x64 Windows NSIS installer and the amd64 Ubuntu 24.04 Debian package fro
 
 | Platform | Package | Runtime and tooling | Local package check |
 | --- | --- | --- | --- |
-| Windows 11 x64 | Per-user NSIS setup executable | Microsoft Edge WebView2 Runtime. Git for workspace history and Managed Run worktrees. | Windows 11 Pro build 26300.10253. Extracted with 7-Zip and launched with an isolated profile. |
-| Ubuntu 24.04 amd64 | Debian package | WebKitGTK 4.1, GTK 3, and Git declared in the package. A desktop Secret Service is used for protected evidence when available. | Ubuntu under WSL with Xvfb. Inspected with dpkg-deb, extracted, and launched with an isolated profile. |
+| Windows 11 x64 | Per-user NSIS setup executable | Microsoft Edge WebView2 Runtime. Git for workspace integration. | Windows 11 Pro build 26300.10253. Extracted with 7-Zip and launched with an isolated profile. |
+| Ubuntu 24.04 amd64 | Debian package | WebKitGTK 4.1, GTK 3, and Git declared in the package. A desktop Secret Service is used for protected terminal history when available. | Ubuntu under WSL with Xvfb. Inspected with dpkg-deb, extracted, and launched with an isolated profile. |
 
 The WebView2 runtime installer behavior is documented in the [Tauri Windows installer guide](https://v2.tauri.app/distribute/windows-installer/). The [Tauri Debian packaging guide](https://v2.tauri.app/distribute/debian/) covers the generated desktop entry and dependencies.
 
@@ -15,7 +15,7 @@ The WebView2 runtime installer behavior is documented in the [Tauri Windows inst
 2. Launch Agentic Command from the application menu and wait for the terminal view. Start the default shell and run a harmless command that prints a distinct marker. Open a disposable folder, edit and save a UTF-8 file, and confirm the saved content on disk.
 3. Exit and relaunch from the application menu. Verify the prior session is listed as stopped, and reopen the saved file.
 4. In a separate profile-isolation test, close Electron and record hashes of the existing profile files before first launching Tauri. On Windows, compare `%APPDATA%\agentic-command` with the Tauri directory `%APPDATA%\com.jvdub.agentic-command.tauri`. On Ubuntu, Electron uses `${XDG_CONFIG_HOME:-$HOME/.config}/agentic-command` and Tauri uses `${XDG_DATA_HOME:-$HOME/.local/share}/com.jvdub.agentic-command.tauri`. Confirm the existing Electron hashes are unchanged.
-5. Run the [terminal benchmark](tauri-terminal-benchmark.md) with the installed Tauri executable and Electron reference from the same checkout. Retain raw samples and medians.
+5. Run the [terminal benchmark](tauri-terminal-benchmark.md) with the installed Tauri executable. Retain raw samples and medians.
 6. Uninstall using Windows Installed Apps or `sudo apt remove agentic-command` on Ubuntu. Confirm the launcher and executable are gone. Record whether profile data remains. Preserve the Electron profile.
 
 ## Supplemental Windows benchmark
@@ -84,4 +84,4 @@ The [6a6000e hosted Ubuntu lifecycle](https://github.com/jvdub/agent-command/act
 
 ## Verification still open
 
-Physical Windows and native hosted Ubuntu passed installed terminal, editor, relaunch and uninstall checks. Hosted Windows interactive checks remain open where the runner cannot expose WebView2 debugging; the lifecycle harness records this as an explicit partial hosted result only after the application proves it rendered. A clean Windows VM with a fresh OS image and a same-machine paired Electron installed benchmark on native Ubuntu remain unverified. The WSL comparison stopped before the first trial because the Electron reference installation was incomplete. The extracted Debian executable passed its launch check independently.
+Physical Windows and native hosted Ubuntu passed installed terminal, editor, relaunch and uninstall checks. Hosted Windows interactive checks remain open where the runner cannot expose WebView2 debugging; the lifecycle harness records this as an explicit partial hosted result only after the application proves it rendered. A clean Windows VM with a fresh OS image remains unverified. The paired Electron benchmark on native Ubuntu was historically unverified and is retired by the M5.3 scope. The WSL comparison stopped before the first trial because the Electron reference installation was incomplete. The extracted Debian executable passed its launch check independently.

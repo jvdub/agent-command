@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $# == 1 && $1 == --dev ]]; then
-  command=(npm run tauri:dev)
+  command=(npm start)
   timeout=720
 elif [[ $# == 2 && $1 == --binary ]]; then
   command=("$(realpath -- "$2")")

@@ -6,22 +6,16 @@ import "./terminal.css";
 import { TERMINAL_OPTIONS } from "../renderer/constants.js";
 import { createDesktopControls } from "./desktopControls";
 import { createWorkspaceBrowser } from "./workspaceBrowser";
-import { mountWorkGraph } from "./workGraph";
 import { editorLinks } from "./editorLink";
 import { getNativeHealth, nativeProfile, nativeTerminal } from "./native";
 import type { SessionSummary_Serialize as SessionSummary } from "./generated/bindings";
 
 const workspace = createWorkspaceBrowser(() => terminal.focus());
-mountWorkGraph((fresh, target) => {
-  if (busy || !ready) throw new Error("Wait for the terminal to finish updating.");
-  setRecords(fresh);
-  selectRecord(target);
-  return () => terminal.focus();
-}, workspace.pickFolder);
 const mount = document.querySelector<HTMLElement>("#terminal");
 const status = document.querySelector<HTMLElement>("#native-status");
 const form = document.querySelector<HTMLFormElement>("#terminal-launch");
 const program = document.querySelector<HTMLInputElement>("#terminal-program");
+const harness = document.querySelector<HTMLSelectElement>("#terminal-harness");
 const args = document.querySelector<HTMLInputElement>("#terminal-args");
 const directory = document.querySelector<HTMLInputElement>("#terminal-directory");
 const start = document.querySelector<HTMLButtonElement>("#terminal-start");
@@ -32,7 +26,7 @@ const picker = document.querySelector<HTMLSelectElement>("#terminal-sessions");
 const manual = document.querySelector<HTMLButtonElement>("#terminal-manual");
 const restart = document.querySelector<HTMLButtonElement>("#terminal-restart");
 const close = document.querySelector<HTMLButtonElement>("#terminal-close");
-if (!mount || !status || !form || !program || !args || !directory || !start || !stop ||
+if (!mount || !status || !form || !program || !harness || !args || !directory || !start || !stop ||
     !agent || !label || !picker || !manual || !restart || !close) {
   throw new Error("Terminal view could not mount");
 }
@@ -49,6 +43,7 @@ let selectionWrite = Promise.resolve<unknown>(undefined);
 let records: SessionSummary[] = [];
 let busy = false;
 let ready = false;
+let shellProgram = "";
 const reads = new Map<number, Promise<unknown>>();
 const cancelingReads = new Set<number>();
 let cursor = "0";
@@ -327,6 +322,18 @@ mountTerminal();
 new ResizeObserver(() => fit.fit()).observe(mount);
 picker.addEventListener("change", () => void chooseRecord(Number(picker.value)));
 
+harness.addEventListener("change", () => {
+  program.value = harness.value || shellProgram;
+  args.value = "[]";
+  agent.checked = false;
+});
+program.addEventListener("input", () => {
+  if (harness.value && program.value !== harness.value) {
+    harness.value = "";
+    agent.checked = false;
+  }
+});
+
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   if (start.disabled) return;
@@ -376,7 +383,17 @@ manual.addEventListener("click", () => {
 
 void Promise.all([getNativeHealth(), nativeTerminal.defaults(), nativeTerminal.list(), nativeProfile.preferences()]).then(
   ([health, defaults, existing, preferences]) => {
-    program.value = defaults.program;
+    shellProgram = defaults.program;
+    program.value = shellProgram;
+    const names: Record<string, string> = { codex: "Codex", claude: "Claude Code", opencode: "OpenCode" };
+    for (const cli of defaults.harnesses) {
+      const option = new Option(names[cli.name] ?? cli.name, cli.program ?? "");
+      if (cli.program === null) {
+        option.disabled = true;
+        option.textContent += " (not found on PATH)";
+      }
+      harness.add(option);
+    }
     directory.value = defaults.directory;
     ready = health.ready;
     desktop.initTheme(preferences.theme);

@@ -9,8 +9,6 @@ use tauri::{Manager, WebviewWindowBuilder};
 
 pub mod desktop;
 mod desktop_links;
-pub mod graph;
-pub mod runs;
 pub mod workspace;
 
 pub struct Profile {
@@ -40,13 +38,7 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
         && std::env::var("AGENTIC_COMMAND_DISABLE_HISTORY_PROTECTION")
             .is_ok_and(|value| value == "1");
     app.state::<Session>()
-        .open_profile(profile_directory.clone(), !disable_protection)?;
-    app.manage(runs::RunnerState::new(
-        profile_directory.clone(),
-        !disable_protection,
-    ));
-    app.manage(runs::RunState::new(profile_directory.clone()));
-    app.manage(graph::GraphState::new(profile_directory));
+        .open_profile(profile_directory, !disable_protection)?;
     let window = app
         .config()
         .app
@@ -112,10 +104,8 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "native-smoke")]
     if profile_smoke {
         let phase = serde_json::to_string(&std::env::var("AGENTIC_COMMAND_PROFILE_SMOKE")?)?;
-        let shape_repository =
-            serde_json::to_string(&smoke_directory.as_ref().unwrap().join("Shape repository"))?;
         builder = builder.initialization_script(format!(
-            "const agenticProfileSmokePhase = {phase};\nconst agenticShapeRepository = {shape_repository};\n{}",
+            "const agenticProfileSmokePhase = {phase};\n{}",
             include_str!("../../scripts/profile-smoke-fixture.js")
         ));
     }
@@ -192,6 +182,39 @@ pub fn health(
 pub struct TerminalDefaults {
     program: String,
     directory: PathBuf,
+    harnesses: Vec<CliHarness>,
+}
+
+#[derive(Serialize, specta::Type)]
+pub struct CliHarness {
+    name: String,
+    program: Option<PathBuf>,
+}
+
+fn find_harness(name: &str, paths: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
+    let extensions: &[&str] = if cfg!(windows) {
+        &[".exe", ".cmd", ".bat", ".com"]
+    } else {
+        &[""]
+    };
+    for directory in paths.filter(|directory| directory.is_absolute()) {
+        for extension in extensions {
+            let candidate = directory.join(format!("{name}{extension}"));
+            if let Ok(metadata) = candidate.metadata() {
+                #[cfg(unix)]
+                let executable = {
+                    use std::os::unix::fs::PermissionsExt;
+                    metadata.permissions().mode() & 0o111 != 0
+                };
+                #[cfg(not(unix))]
+                let executable = true;
+                if metadata.is_file() && executable {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+    None
 }
 
 #[tauri::command]
@@ -253,7 +276,19 @@ pub fn terminal_defaults(app: tauri::AppHandle) -> Result<TerminalDefaults, Stri
             directory
         }
     };
-    Ok(TerminalDefaults { program, directory })
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let harnesses = ["codex", "claude", "opencode"]
+        .into_iter()
+        .map(|name| CliHarness {
+            name: name.into(),
+            program: find_harness(name, std::env::split_paths(&path)),
+        })
+        .collect();
+    Ok(TerminalDefaults {
+        program,
+        directory,
+        harnesses,
+    })
 }
 
 #[tauri::command]
@@ -440,4 +475,33 @@ async fn terminal_task<T: Send + 'static>(
         .map_err(|error| crate::features::sessions::error("nativeTaskFailed", error))
         .and_then(|result| result)
         .inspect_err(|failure| session.record_ipc_error(operation, failure))
+}
+
+#[cfg(test)]
+mod harness_tests {
+    use super::*;
+
+    #[test]
+    fn discovery_requires_absolute_paths_and_executable_files() {
+        let root = tempfile::tempdir().unwrap();
+        let first = root.path().join("first");
+        let second = root.path().join("second");
+        fs::create_dir_all(&first).unwrap();
+        fs::create_dir_all(&second).unwrap();
+        let filename = if cfg!(windows) { "codex.cmd" } else { "codex" };
+        let candidate = second.join(filename);
+        fs::create_dir(first.join(filename)).unwrap();
+        fs::write(&candidate, "").unwrap();
+        let paths = || [PathBuf::from("."), first.clone(), second.clone()].into_iter();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&candidate, fs::Permissions::from_mode(0o600)).unwrap();
+            assert_eq!(find_harness("codex", paths()), None);
+            fs::set_permissions(&candidate, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        assert_eq!(find_harness("codex", paths()), Some(candidate));
+        assert_eq!(find_harness("claude", paths()), None);
+        assert_eq!(find_harness("opencode", paths()), None);
+    }
 }

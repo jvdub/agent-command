@@ -1,5 +1,4 @@
 import { Channel } from "@tauri-apps/api/core";
-import type { GraphCommand_Deserialize, GraphQuery_Deserialize } from "./generated/bindings.ts";
 import { commands, type LaunchRequest, type ProfileTheme, type Snapshot_Deserialize } from "./generated/bindings.ts";
 
 async function unwrap<T>(result: Promise<{ status: "ok"; data: T } | { status: "error"; error: unknown }>): Promise<T> {
@@ -35,11 +34,6 @@ export const nativeGit = {
   send: (id: number, process: number, input: string) => unwrap(commands.gitSend(id, process, input)),
 };
 
-export const nativeGraph = {
-  queryWorkGraph: (query: GraphQuery_Deserialize) => unwrap(commands.graphQuery(query)),
-  dispatchWorkGraph: (command: GraphCommand_Deserialize) => unwrap(commands.graphDispatch(command)),
-};
-
 export const nativeDesktop = {
   readClipboard: () => unwrap(commands.desktopReadClipboard()),
   writeClipboard: (text: string) => unwrap(commands.desktopWriteClipboard(text)),
@@ -61,20 +55,4 @@ export const nativeTerminal = {
     void unwrap(commands.terminalRead(sessionId, cursor, output)).catch(reject);
   }),
   stop: (sessionId: number) => unwrap(commands.terminalStop(sessionId)),
-};
-
-export const nativeRuns = {
-  captureShape: (runId: string, sessionKey: string, workspaceId: number) =>
-    unwrap(commands.runCaptureShape(runId, sessionKey, workspaceId)),
-  list: () => unwrap(commands.runList()),
-  dispatch: (command: import("./generated/bindings.ts").RunCommand_Deserialize) =>
-    unwrap(commands.runDispatch(command)),
-};
-
-export const nativeExecution = {
-  list: () => unwrap(commands.runExecutionList()),
-  cancel: (runId: string) => unwrap(commands.runExecutionCancel(runId)),
-  evidence: (runId: string, attemptId: number) => unwrap(commands.runExecutionEvidence(runId, attemptId)),
-  start: (...args: Parameters<typeof commands.runExecutionStart>) =>
-    unwrap(commands.runExecutionStart(...args)),
 };

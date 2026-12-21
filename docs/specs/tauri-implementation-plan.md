@@ -1,23 +1,23 @@
 # Agentic Command Tauri implementation plan
 
-Replace the Electron desktop host with Tauri 2 on a dedicated implementation branch. Ship a fresh-install application for native Windows and native Linux. Preserve the current user workflows where listed below. The Tauri app starts with its own empty profile. Legacy profile import, encrypted history migration, installer upgrade compatibility, macOS, and WSL support are outside this project.
+Replace the Electron desktop host with Tauri 2 on a dedicated implementation branch. Ship a fresh-install application for native Windows and native Linux. The product focuses on interactive desktop sessions for command-line AI harnesses including Codex, Claude Code and OpenCode. Work Graph and Managed Runs were implemented during the rewrite and are removed at M5.3 for a future project. The Tauri app starts with its own empty profile. Legacy profile import, encrypted history migration, installer upgrade compatibility, macOS, and WSL support are outside this project.
 
 ## Working agreement
 
 - Start from the agreed Git baseline on `codex/tauri-rewrite`. Record the base commit and any source changes that were deliberately carried over. Preserve unrelated working-tree changes.
 - Follow the milestones in order. One change should implement a coherent slice and include its acceptance evidence. When reporting completion, record the platform, commands run, results, and any remaining checks. A gate requiring both platforms stays open until both have run.
 - Keep the existing Electron entry point and CI usable as a behavioral reference through the port. Remove Electron from the implementation branch at cutover, when the replacement gates pass. Use isolated profiles and disposable workspace fixtures throughout.
-- Use the current [architecture notes](../architecture.md), [release checklist](../release-checklist.md), [Work Graph product model](work-graph-product-model.md), and [Git playbook spec](ask-agent-git-playbooks.md) to resolve behavior questions. Use existing tests as executable examples. Record any intentional user-visible deviations in the implementation change that introduces them.
+- Use the current [architecture notes](../architecture.md), [release checklist](../release-checklist.md), and [Git playbook spec](ask-agent-git-playbooks.md) to resolve behavior questions. Use existing tests as executable examples. Record any intentional user-visible deviations in the implementation change that introduces them.
 
 ## Target architecture
 
 - Reuse `src/renderer` with xterm.js, Monaco, and existing styles. Add Vite for asset bundling and use TypeScript for new IPC code. Group new UI code by feature. Evaluate a React conversion separately after cutover.
-- Add one `src-tauri` crate. Organize native code under `src-tauri/src/features` by sessions, workspace, Work Graph, and Managed Runs. Keep app assembly in `lib.rs`, Tauri integration in `platform`, and filesystem, process, and protection adapters in `infrastructure`. Extract crates when a headless entry point has a concrete consumer.
+- Add one `src-tauri` crate. Organize native code under `src-tauri/src/features` by sessions and workspace. Keep app assembly in `lib.rs`, Tauri integration in `platform`, and filesystem, process, and protection adapters in `infrastructure`. Extract crates when a headless entry point has a concrete consumer.
 - Put validation and policy in feature services. Keep command handlers focused on DTO conversion, caller context, and service calls. Rust owns authoritative process and durable state. The renderer owns selections, drafts, and presentation state.
 - Adapt the existing `src/renderer/agenticApp.js` API at the transport boundary. Keep raw Tauri calls inside the native bridge. Generate TypeScript request, response, error, and event contracts from Rust. Use Tauri Specta if the terminal slice verifies that the pinned versions support its contracts, including channel-bearing commands. Check generated binding drift in CI.
 - Use commands for requests and snapshots, channels for ordered terminal output, and events for low-frequency invalidation. Session snapshots carry an output cursor. Define bounded replay, subscription replacement, and an explicit resync when the view falls behind. Keep stream IDs scoped to the owning session and window.
-- Start with versioned JSON in a distinct app-data directory. Use serialized, atomic writes and explicitly persist completed state transitions. Store sensitive history and worker evidence only through OS-backed protection. When protection is unavailable, keep sensitive output in memory and omit it from persisted records and diagnostic logs. Keep Markdown and Git artifacts in their intended workspaces. Introduce SQLite only if a demonstrated storage requirement warrants a separate decision.
-- Restrict capabilities to the local application window. Validate workspace access, path boundaries, process requests, and external URL schemes at native entry points. Use purpose-built commands for privileged operations. Deny remote navigation and preserve the distinction between a user-operated terminal and the bounded worker runtime.
+- Start with versioned JSON in a distinct app-data directory. Use serialized, atomic writes and explicitly persist completed state transitions. Store sensitive history only through OS-backed protection. When protection is unavailable, keep sensitive output in memory and omit it from persisted records and diagnostic logs. Keep Markdown and Git artifacts in their intended workspaces. Introduce SQLite only if a demonstrated storage requirement warrants a separate decision.
+- Restrict capabilities to the local application window. Validate workspace access, path boundaries, process requests, and external URL schemes at native entry points. Use purpose-built commands for privileged operations. Deny remote navigation.
 
 ## Milestones and acceptance gates
 
@@ -102,45 +102,9 @@ Include terminal file links in this slice. Resolve local paths and VS Code file 
 - **Deliver** the modified-files drawer and the existing user-driven Git playbooks with equivalent status and error handling.
 - **Verify** on disposable repositories containing staged, unstaged, and untracked changes. Rerun the existing modified-files and playbook scenarios against the Tauri bridge. Inject a failing Git operation at an intermediate step and check the reported failure, resulting repository state, and preservation of unrelated changes.
 
-### 4. Port Work Graph and Managed Runs
+### 4. Historical Work Graph and Managed Runs port
 
-**Implement:** Port graph querying, editing, persistence, and session linking first. Then connect Managed Run views to the Rust domain through typed contracts. Port lifecycle and approval rules, workspace ownership, cancellation, usage accounting, retention, and evidence protection. Preserve the existing provider boundary and use deterministic fixture providers for CI. Port shared workflow rules once and keep transport-specific code in the bridge.
-
-**Reference:** `src/main/services/workGraphService.js`, `src/main/services/managedRunService.js`, `src/main/services/taskSchedulerService.js`, `src/main/services/workerProviderRegistry.js`, `e2e/work-graph-journey.spec.js`, and `e2e/managed-run-native-workflow.spec.js`.
-
-**Gate:** Create and reload a graph, link a session, and exercise the existing Work Graph journey. Use a fixture worker to verify the Managed Run lifecycle from approval through completion, cancellation, retry, and restart recovery. Verify approval limits, evidence retention, workspace isolation, and preservation of unrelated changes in disposable Git repos. Run a benign coding smoke test with the supported local providers before cutover and record unavailable providers as open checks.
-
-#### M4.1 — Create, edit, and reload a Work Graph
-
-- **Deliver** typed graph queries and mutations, graph persistence, and the existing graph UI connected to Rust.
-- **Verify** by running the Work Graph workspace and journey scenarios. Create and edit a graph, reload the app, and check IDs and relationships are stable. Send an invalid mutation and confirm the graph and its persisted version stay intact.
-
-#### M4.2 — Link a session to a graph
-
-- **Deliver** graph-to-session linking, navigation, and invalidation when the linked session changes.
-- **Verify** by linking a fixture session, opening it from the graph, restarting it, and relaunching the app. Check that the graph resolves the correct session in each state and handles a closed or missing session without linking to a different one.
-
-#### M4.3 — Enforce Managed Run states and approvals
-
-- **Deliver** the run lifecycle and approval rules in Rust, including the current Shape, Spec, and Tickets flows and their revision artifacts. Connect the existing review and approval UI through typed commands.
-- **Verify** with fixture artifacts by advancing through a valid approval sequence, editing a revision that requires reapproval, and trying to advance early through the native bridge. Assert the valid path produces the expected artifacts, a stale approval is rejected, and no work is scheduled before the required approval.
-
-- **Current implementation** The review UI captures the linked session conversation and scoped repository documentation. Rust verifies both sources before approval and again before Spec and Tickets changes. The run stores fingerprints and revision metadata. Raw previews stay in memory, and recapture after relaunch relies on protected session history. Committing approved documentation belongs to the run-owned worktree in M4.4.
-
-#### M4.4 — Execute and recover a Managed Run
-
-- **Deliver** the existing provider boundary, bounded workers, worktree ownership, scheduling, usage accounting, cancellation, retry, and recovery. Use deterministic local fixtures that edit disposable repositories and report controlled outcomes.
-- **Verify** with a successful fixture, a fixture that fails once, and a fixture that blocks until cancelled. Assert recorded transitions, attempt counts, usage totals, and child cleanup. Interrupt the app during a run and confirm recovery reports a consistent state without launching duplicate work. Check that worktree operations preserve unrelated edits and respect the approved scope.
-
-- **Current implementation** Execution starts only after approval of the exact Tickets revision. One worker runs at a time in a detached worktree with the approved Shape documentation committed. The journal retains attempts and usage. A restarted app reports interrupted work without resuming it, and Linux blocks retry of an interrupted execution until worker cleanup can be confirmed. Live provider and Windows launcher checks remain open for M4.5.
-
-#### M4.5 — Protect evidence and verify the full workflow
-
-- **Deliver** protected evidence storage, retention, and graph-to-run status updates. Port the native workflow smoke scenario to Tauri.
-- **Verify** by completing a fixture run from the UI and checking status in both graph and run views. Confirm evidence can be read with protection available, is omitted from disk when protection is unavailable, and retention removes only eligible artifacts. Run a benign coding task with each supported local provider on a disposable repository. Record provider and platform results and keep unavailable checks open.
-
-- **Current implementation** Worker evidence uses OS-backed protection with a bounded in-memory fallback. Retention runs at profile open and removes only eligible artifacts older than 30 days. The review UI loads evidence on demand and Work Graph reflects the same native execution status. The native workflow uses disposable repositories and deterministic worker fixtures.
-- **Live provider checks** Codex 0.178.0-alpha.5 on Windows launched and responded but did not create the requested fixture file. Codex 0.137.0 on Ubuntu under WSL returned a failed worker outcome on the same task. Claude and OpenCode executables were unavailable on both test hosts. The live provider gate remains open.
+M4 was implemented and verified during the original rewrite. Its feature interfaces, persistence, workers and UI are retired by M5.3 under the revised scope. The historical implementation and verification remain available in Git.
 
 ### 5. Package and cut over
 
@@ -162,8 +126,8 @@ Include terminal file links in this slice. Resolve local paths and VS Code file 
 
 #### M5.3 — Switch the default entry point and retire Electron
 
-- **Deliver** Tauri as the default development and release entry point. Update setup, privacy, release, and third-party documentation. Remove Electron dependencies, launcher, preload generation, and obsolete wiring after the equivalent native coverage passes.
-- **Verify** from a clean checkout by following the updated README and running both CI jobs after cleanup. Confirm the default command starts Tauri and the package and runtime dependency declarations no longer include Electron or `node-pty`. Rerun the terminal, editor, graph, and fixture Managed Run smoke workflows on the final packages.
+- **Deliver** Tauri as the default development and release entry point. Remove Work Graph and Managed Runs across renderer, native commands, services, persistence, bindings and tests. Update setup, privacy, release, and third-party documentation. Remove Electron dependencies, launcher, preload generation, and obsolete wiring after the equivalent native coverage passes.
+- **Verify** from a clean checkout by following the updated README and running both CI jobs after cleanup. Confirm the default command starts Tauri and the package and runtime dependency declarations no longer include Electron or `node-pty`. Rerun terminal creation, input, output and resize, concurrent sessions, restart and persistence, CLI discovery and launch, workspace selection and editing, Git integration, settings, themes and profile isolation. Verify NSIS and Debian installation, launch and uninstall. Use deterministic terminal fixtures and a live Codex launch on Windows. Claude Code and OpenCode are expected absent on that machine. Retain terminal benchmarks and native smoke coverage.
 
 ## First implementation assignment
 

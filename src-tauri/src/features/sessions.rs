@@ -462,30 +462,6 @@ impl Session {
         })
     }
 
-    pub(crate) fn shape_transcript(
-        &self,
-        key: &str,
-    ) -> Result<(String, Option<u32>, Vec<u8>), TerminalError> {
-        self.access(|records| {
-            let record = records
-                .values()
-                .find(|record| {
-                    record.owner_id.is_none() && URL_SAFE_NO_PAD.encode(record.key) == key
-                })
-                .ok_or_else(|| error("sessionMissing", "The linked session is unavailable."))?;
-            let (process, bytes) = if let Some(running) = &record.running {
-                let output = running
-                    .output
-                    .buffer
-                    .lock()
-                    .map_err(|e| error("outputLock", e))?;
-                (Some(running.id), output.bytes.iter().copied().collect())
-            } else {
-                (None, record.restored_history.clone())
-            };
-            Ok((record.launch.directory.clone(), process, bytes))
-        })
-    }
     pub fn restored_history(&self, id: u32) -> Result<Vec<u8>, TerminalError> {
         self.access(|records| {
             records
@@ -725,6 +701,7 @@ impl Session {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn named_sessions(&self) -> Result<Vec<SessionSummary>, TerminalError> {
         let mut sessions = self.list()?;
         sessions.retain(|session| session.owner_id.is_none());

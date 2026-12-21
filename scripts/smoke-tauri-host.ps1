@@ -16,7 +16,7 @@ $startOptions = @{ PassThru = $true }
 if ($IsWindows) { $startOptions.WindowStyle = 'Hidden' }
 try {
     if ($Dev) {
-        $arguments = @('-NoProfile', '-Command', 'npm run tauri:dev')
+        $arguments = @('-NoProfile', '-Command', 'npm start')
         $process = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList $arguments @startOptions
         $deadline = [DateTime]::UtcNow.AddMinutes(12)
     } else {

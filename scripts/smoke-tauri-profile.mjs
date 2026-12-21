@@ -1,8 +1,8 @@
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 
 const [, , binary, mode] = process.argv;
@@ -14,13 +14,27 @@ const unavailable = mode === "--unavailable";
 const profile = await mkdtemp(join(tmpdir(), "agentic profile smoke "));
 const marker = join(profile, "profile-smoke-ready");
 const diagnostics = join(profile, "profile-smoke-error");
+const harnessDirectory = join(profile, "CLI fixtures");
+const windows = process.platform === "win32";
+
+async function createHarnessFixtures() {
+  await mkdir(harnessDirectory);
+  for (const name of ["codex", "claude", "opencode"]) {
+    const executable = join(harnessDirectory, name + (windows ? ".cmd" : ""));
+    const source = windows ? "@echo CLI-HARNESS-READY-%~n0\r\n@pause\r\n"
+      : `#!/bin/sh\nprintf 'CLI-HARNESS-READY-${name}\\n'\nread -r line\n`;
+    await writeFile(executable, source, { mode: 0o700 });
+  }
+}
+const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() !== "PATH"));
+environment.PATH = [harnessDirectory, process.env.PATH].join(delimiter);
 
 async function launch(phase) {
   await rm(marker, { force: true });
   await rm(diagnostics, { force: true });
   const app = spawn(resolve(binary), [], {
     env: {
-      ...process.env,
+      ...environment,
       AGENTIC_COMMAND_SMOKE_PROFILE: profile,
       AGENTIC_REDACTION_TEST: "private-diagnostic-environment",
       AGENTIC_COMMAND_PROFILE_SMOKE: phase,
@@ -71,14 +85,7 @@ async function verifyDiagnostics() {
 }
 
 try {
-  const repo = join(profile, "Shape repository");
-  await mkdir(repo);
-  const git = (...args) => execFileSync("git", args, { cwd: repo, stdio: "pipe" });
-  git("init", "-q");
-  await writeFile(join(repo, "CONTEXT.md"), "Baseline domain vocabulary\n");
-  git("add", "CONTEXT.md");
-  git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "Baseline");
-  await writeFile(join(repo, "CONTEXT.md"), "Initial reviewed vocabulary\n");
+  await createHarnessFixtures();
   await launch("write");
   const json = await readFile(join(profile, "sessions.json"), "utf8");
   if (json.includes("private-terminal-profile-fixture")) {
@@ -92,38 +99,7 @@ try {
   if (!alpha || Boolean(alpha.protectedHistory) === unavailable) {
     throw new Error("Persisted history did not match protection availability");
   }
-  const graphPath = join(profile, 'work-graphs.json');
-  const graph = await readFile(graphPath, 'utf8');
-  const runsPath = join(profile, 'managed-runs.json');
-  const runs = await readFile(runsPath, 'utf8');
-  if (runs.includes('shape-private-conversation') || runs.includes('Initial reviewed vocabulary')) {
-    throw new Error('Raw Shape evidence leaked into the Managed Run profile');
-  }
-  const executionsPath = join(profile, "managed-executions.json");
-  const executions = await readFile(executionsPath, "utf8");
-  const [execution] = JSON.parse(executions).executions;
-  if (execution?.status !== "succeeded"
-      || await readFile(join(execution.config.worktree, "fixture.txt"), "utf8") !== "managed-worker-fixture"
-      || git("show", "HEAD:CONTEXT.md").toString() !== "Baseline domain vocabulary\n") {
-    throw new Error("Worker output or original Git revision did not match expectations");
-  }
-  const evidenceDirectory = join(profile, "protected-worker-evidence");
-  const evidenceFiles = (await readdir(evidenceDirectory).catch((error) => {
-    if (error.code === "ENOENT") return [];
-    throw error;
-  })).filter((name) => name.endsWith(".sealed"));
-  if (unavailable ? evidenceFiles.length !== 0 : evidenceFiles.length !== 2) {
-    throw new Error("Worker evidence persisted contrary to protection availability");
-  }
-  const sealedEvidence = await Promise.all(evidenceFiles.map((name) => readFile(join(evidenceDirectory, name))));
-  if (executions.includes("managed-worker-fixture")
-      || sealedEvidence.some((file) => file.includes("managed-worker-fixture"))) {
-    throw new Error("Raw worker output leaked into the Managed Run profile");
-  }
   await launch(unavailable ? "restore-unprotected" : "restore");
-  if (graph !== await readFile(graphPath, 'utf8')) throw new Error('Graph changed across restart');
-  if (runs !== await readFile(runsPath, 'utf8')) throw new Error('Managed Runs changed across restart');
-  if (executions !== await readFile(executionsPath, 'utf8')) throw new Error('Executions changed across restart');
   await verifyDiagnostics();
   console.log(`Relaunch restored stopped sessions and preferences with history protection ${unavailable ? "unavailable" : "available"}`);
 } finally {

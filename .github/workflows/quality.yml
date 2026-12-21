@@ -3,7 +3,7 @@ name: Quality
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, codex/tauri-rewrite]
   workflow_dispatch:
 
 jobs:
@@ -20,10 +20,9 @@ jobs:
       - run: npm audit --audit-level=moderate
       - run: npm run check
       - run: npm test -- --runInBand
-      - run: npm run test:e2e
 
   linux:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -35,4 +34,3 @@ jobs:
       - run: npm audit --audit-level=moderate
       - run: npm run check
       - run: npm test -- --runInBand
-      - run: xvfb-run --auto-servernum npm run test:e2e

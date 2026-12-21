@@ -35,10 +35,9 @@ pub fn run() {
             if session.begin_shutdown() {
                 let handle = handle.clone();
                 tauri::async_runtime::spawn_blocking(move || {
-                    let workers = handle.state::<platform::runs::RunnerState>().shutdown();
                     let stopped = session.stop_for_shutdown();
                     let saved = session.persist_profile();
-                    let success = workers.is_ok() && stopped.is_ok() && saved.is_ok();
+                    let success = stopped.is_ok() && saved.is_ok();
                     session.finish_diagnostics(success);
                     handle.exit(if success { 0 } else { 1 });
                 });
@@ -50,15 +49,6 @@ pub fn run() {
 fn ipc() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::new().commands(tauri_specta::collect_commands![
         platform::health,
-        platform::runs::run_list,
-        platform::runs::run_execution_list,
-        platform::runs::run_execution_evidence,
-        platform::runs::run_execution_start,
-        platform::runs::run_execution_cancel,
-        platform::runs::run_capture_shape,
-        platform::runs::run_dispatch,
-        platform::graph::graph_query,
-        platform::graph::graph_dispatch,
         platform::workspace::workspace_pick,
         platform::workspace::workspace_list,
         platform::workspace::git_changes,
@@ -96,9 +86,4 @@ fn export_ipc_bindings() {
     ipc()
         .export(specta_typescript::Typescript::default(), path)
         .expect("generate TypeScript IPC bindings");
-}
-
-#[cfg(target_os = "linux")]
-pub fn managed_worker_helper() -> Option<i32> {
-    infrastructure::managed_worker::helper_entry()
 }

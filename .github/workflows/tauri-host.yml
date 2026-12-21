@@ -1,8 +1,9 @@
 name: Tauri desktop host
 
 on:
+  pull_request:
   push:
-    branches: [codex/tauri-rewrite]
+    branches: [main, codex/tauri-rewrite]
   workflow_dispatch:
 
 permissions:
@@ -32,10 +33,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev dbus gnome-keyring xvfb xauth
-      - run: npm ci --ignore-scripts
+      - run: npm ci
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
-      - run: npx --no-install tsc -p tsconfig.tauri.json --noEmit
-      - run: node --experimental-strip-types --test scripts/test-tauri-desktop-shortcuts.mjs scripts/test-tauri-editor-links.mjs scripts/test-tauri-native.mjs
+      - run: npm run check
+      - run: npm test -- --runInBand
       - run: npm run tauri:build -- --features native-smoke
       - run: cargo clippy --release --locked --manifest-path src-tauri/Cargo.toml --all-targets --features native-smoke -- -D warnings
       - run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml --lib
@@ -61,12 +62,10 @@ jobs:
         run: |
           mkdir -p smoke-logs
           binary=./src-tauri/target/release/agentic-command
-          node scripts/smoke-managed-worker-lifetime.mjs "$binary" 2>&1 | tee smoke-logs/worker.log
           AGENTIC_COMMAND_TERMINAL_STREAM_SMOKE=1 bash scripts/smoke-tauri-host.sh --binary "$binary" 2>&1 | tee smoke-logs/host.log
           dbus-run-session -- xvfb-run --auto-servernum pwsh -File ./scripts/smoke-tauri-terminal-exit.ps1 -Binary "$binary" 2>&1 | tee smoke-logs/terminal-exit.log
           dbus-run-session -- xvfb-run --auto-servernum pwsh -File ./scripts/smoke-tauri-single-instance.ps1 -Binary "$binary" 2>&1 | tee smoke-logs/single-instance.log
           bash scripts/with-tauri-test-keyring.sh cargo test --release --locked --manifest-path src-tauri/Cargo.toml --lib persistence::tests -- --include-ignored 2>&1 | tee smoke-logs/persistence.log
-          bash scripts/with-tauri-test-keyring.sh cargo test --release --locked --manifest-path src-tauri/Cargo.toml --lib worker_evidence::tests -- --include-ignored 2>&1 | tee smoke-logs/evidence.log
           bash scripts/with-tauri-test-keyring.sh node scripts/smoke-tauri-profile.mjs "$binary" 2>&1 | tee smoke-logs/profile.log
           dbus-run-session -- xvfb-run --auto-servernum node scripts/smoke-tauri-profile.mjs "$binary" --unavailable 2>&1 | tee smoke-logs/profile-unavailable.log
           bash scripts/smoke-tauri-host.sh --dev 2>&1 | tee smoke-logs/dev.log
@@ -76,6 +75,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           $packages = @(Get-ChildItem -LiteralPath src-tauri/target/release/bundle/nsis -Filter '*-setup.exe')
           if ($packages.Count -ne 1) { throw "Expected exactly one NSIS installer" }

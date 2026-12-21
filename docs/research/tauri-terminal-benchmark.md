@@ -1,32 +1,29 @@
 # Native terminal benchmark
 
-This is the M1.4 comparison of the Electron reference application and Tauri terminal slice. Use the same OS, machine, Node executable, and commit for each pair. The benchmark launches both desktop applications from fresh profiles, alternates their order, and runs the same interactive Node fixture through each real PTY and terminal renderer. The fixture produces a prompt and approximately 80 short numbered lines per second for eight seconds. It acknowledges a typed probe during the burst.
+The original M1.4 comparison of Electron and Tauri is retained below. From M5.3 onward, the benchmark measures Tauri alone. It launches the app with fresh profiles and runs an interactive Node fixture through its real PTY and terminal renderer. The fixture produces a prompt and approximately 80 short numbered lines per second for eight seconds. It acknowledges a typed probe during the burst.
 
 ## Reproduce
 
 Install Node.js 22, stable Rust, and the Tauri 2 system prerequisites. On Linux, also install `webkit2gtk-driver`, `dbus`, `xvfb`, and `xauth`. On Windows, use PowerShell 7 and the installed WebView2 runtime. Run from the checkout root.
 
 ```text
-npm ci --ignore-scripts
-node node_modules/electron/install.js
-npm rebuild node-pty
-npm run check:renderer-assets
+npm ci
 npm run tauri:build
 ```
 
-Windows uses Playwright to drive Electron and WebView2.
+Windows uses Playwright to drive WebView2.
 
 ```powershell
 node scripts/benchmark-desktop-terminal.mjs src-tauri/target/release/agentic-command.exe
 ```
 
-Linux uses Playwright for Electron and the native WebKitGTK driver for Tauri. The command below supplies an isolated headless desktop session.
+Linux uses the native WebKitGTK driver for Tauri. The command below supplies an isolated headless desktop session.
 
 ```bash
 dbus-run-session -- xvfb-run --auto-servernum node scripts/benchmark-desktop-terminal.mjs src-tauri/target/release/agentic-command
 ```
 
-The optional final argument sets the number of paired trials. The default is three. Raw samples and medians are written as JSON to standard output. The [native benchmark workflow](../../.github/workflows/tauri-terminal-benchmark.yml) uploads one result per platform.
+The optional final argument sets the number of trials. The default is three. Raw samples and medians are written as JSON to standard output. The [native benchmark workflow](../../.github/workflows/tauri-terminal-benchmark.yml) uploads one result per platform.
 
 ## Measurements
 

@@ -5,23 +5,37 @@ analytics, advertising, or an Agentic Command cloud service.
 
 ## Data stored locally
 
-The app stores session metadata, preferences, diagnostics, and limited terminal
-history in Electron's per-user application-data directory. Terminal history is
-encrypted with the operating system's protected storage when available. On
-Linux, Electron's unprotected `basic_text` fallback is not used for terminal
-history. When protected storage is unavailable, terminal output is not
-persisted.
+Tauri uses the operating system's per-user application-data directory. The
+default locations are:
 
-Use **Open data folder** to inspect the local files. Use **Clear history** to
-remove stopped sessions and their saved terminal output. Running sessions are
-not removed.
+- Windows — %APPDATA%/com.jvdub.agentic-command.tauri
+- Ubuntu — ${XDG_DATA_HOME:-$HOME/.local/share}/com.jvdub.agentic-command.tauri
+
+The Electron implementation uses its own profile. Tauri initializes a separate
+profile without migrating or reading Electron session data.
+
+Tauri stores session metadata and preferences in versioned local JSON documents. These can contain
+working directory paths and launch arguments. Treat these values as ordinary
+local metadata. Diagnostic logs record timestamps, event names, session IDs,
+exit codes and error categories. The app retains up to two diagnostic logs
+of 1 MiB each.
+
+Terminal history uses Windows DPAPI or an unlocked Linux
+Secret Service collection. When protection is unavailable, newly captured
+terminal output is omitted from disk and existing encrypted history can be
+retained for surviving sessions. Retained-history limits may omit additional
+history. Workspace files and Git objects remain ordinary local repository data.
+
+The application profile can be inspected in the listed data directory. Closing a
+session removes it from the saved session list and discards its retained history.
+Uninstalling the tested Tauri packages preserved the separate profile.
 
 ## Clipboard and external activity
 
-**Copy diagnostics** places local application and environment information on
-the clipboard so the user can choose where to share it. Agent CLIs and shell
-commands launched inside Agentic Command may access networks or external
-services according to their own configuration and privacy policies.
+Clipboard actions operate on terminal selections and input. Agent CLIs and shell
+commands launched inside Agentic Command may
+access networks or external services according to their own configuration and
+privacy policies.
 
 Agentic Command opens web links only when the user activates them. It does not
 send diagnostics or session content automatically.

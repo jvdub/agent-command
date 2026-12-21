@@ -5,15 +5,6 @@ import { invoke as __TAURI_INVOKE, Channel } from "@tauri-apps/api/core";
 /** Commands */
 export const commands = {
 	health: (diagnostic: string | null) => typedError<Health, string>(__TAURI_INVOKE("health", { diagnostic })),
-	runList: () => typedError<ManagedRun[], RunError>(__TAURI_INVOKE("run_list")),
-	runExecutionList: () => typedError<Execution[], RunError>(__TAURI_INVOKE("run_execution_list")),
-	runExecutionEvidence: (runId: string, attemptId: number) => typedError<string | null, RunError>(__TAURI_INVOKE("run_execution_evidence", { runId, attemptId })),
-	runExecutionStart: (runId: string, revision: number, workspaceId: number, provider: Provider, retry: boolean) => typedError<Execution, RunError>(__TAURI_INVOKE("run_execution_start", { runId, revision, workspaceId, provider, retry })),
-	runExecutionCancel: (runId: string) => typedError<null, RunError>(__TAURI_INVOKE("run_execution_cancel", { runId })),
-	runCaptureShape: (runId: string, sessionKey: string, workspaceId: number) => typedError<ShapeEvidence, RunError>(__TAURI_INVOKE("run_capture_shape", { runId, sessionKey, workspaceId })),
-	runDispatch: (command: RunCommand_Deserialize) => typedError<ManagedRun, RunError>(__TAURI_INVOKE("run_dispatch", { command })),
-	graphQuery: (query: GraphQuery_Deserialize) => typedError<GraphResult_Serialize, GraphError>(__TAURI_INVOKE("graph_query", { query })),
-	graphDispatch: (command: GraphCommand_Deserialize) => typedError<GraphResult_Serialize, GraphError>(__TAURI_INVOKE("graph_dispatch", { command })),
 	workspacePick: () => typedError<SelectedWorkspace | null, WorkspaceError>(__TAURI_INVOKE("workspace_pick")),
 	workspaceList: (id: number, relative: string) => typedError<DirectoryListing, WorkspaceError>(__TAURI_INVOKE("workspace_list", { id, relative })),
 	gitChanges: (id: number) => typedError<WorkspaceChanges, WorkspaceError>(__TAURI_INVOKE("git_changes", { id })),
@@ -29,7 +20,7 @@ export const commands = {
 	profileSetSelected: (sessionId: number | null) => typedError<null, TerminalError>(__TAURI_INVOKE("profile_set_selected", { sessionId })),
 	profileSetTheme: (theme: ProfileTheme) => typedError<null, TerminalError>(__TAURI_INVOKE("profile_set_theme", { theme })),
 	profileGetHistory: (sessionId: number) => typedError<number[], TerminalError>(__TAURI_INVOKE("profile_get_history", { sessionId })),
-	terminalDefaults: () => typedError<TerminalDefaults, string>(__TAURI_INVOKE("terminal_defaults")),
+	terminalDefaults: () => typedError<TerminalDefaults_Serialize, string>(__TAURI_INVOKE("terminal_defaults")),
 	terminalStart: (request: LaunchRequest_Deserialize, label: string | null) => typedError<SessionSummary_Serialize, TerminalError>(__TAURI_INVOKE("terminal_start", { request, label })),
 	terminalOpenManual: (ownerId: number, cols: number, rows: number) => typedError<SessionSummary_Serialize, TerminalError>(__TAURI_INVOKE("terminal_open_manual", { ownerId, cols, rows })),
 	terminalRestart: (id: number, cols: number, rows: number) => typedError<SessionSummary_Serialize, TerminalError>(__TAURI_INVOKE("terminal_restart", { id, cols, rows })),
@@ -43,37 +34,21 @@ export const commands = {
 };
 
 /* Types */
-export type ArtifactRevision = {
-	revision: number,
-	upstream: RunApproval[],
-	artifact: RunArtifact,
-};
-
-export type Attempt = {
-	id: number,
-	ticketId: string,
-	role: WorkerRole,
-	status: Status,
-	usage: Usage,
-};
-
 export type ChangedFile = {
 	status: string,
 	filePath: string,
 };
 
-export type CreateGraph = CreateGraph_Serialize | CreateGraph_Deserialize;
+export type CliHarness = CliHarness_Serialize | CliHarness_Deserialize;
 
-export type CreateGraph_Deserialize = {
-	title: string,
-	desiredOutcome: string,
-	repositories?: GraphRepository_Deserialize[],
+export type CliHarness_Deserialize = {
+	name: string,
+	program?: string | null,
 };
 
-export type CreateGraph_Serialize = {
-	title: string,
-	desiredOutcome: string,
-	repositories: GraphRepository_Serialize[],
+export type CliHarness_Serialize = {
+	name: string,
+	program: string | null,
 };
 
 export type DirectoryListing = {
@@ -83,395 +58,8 @@ export type DirectoryListing = {
 
 export type EditorError = { workspace: WorkspaceError } | "notFile" | "tooLarge" | "notText" | "changed" | "unavailable";
 
-export type Execution = {
-	runId: string,
-	approvedRevision: number,
-	config: ExecutionConfig,
-	status: Status,
-	tickets: Ticket[],
-	attempts: Attempt[],
-	usage: Usage,
-};
-
-export type ExecutionConfig = {
-	repository: string,
-	worktree: string,
-	baseRevision: string,
-	provider: string,
-};
-
-export type GraphAction = GraphAction_Serialize | GraphAction_Deserialize;
-
-export type GraphAction_Deserialize = {
-	id: string,
-	label: string,
-	kind: string,
-	requiresInput: boolean,
-	warning?: string | null,
-};
-
-export type GraphAction_Serialize = {
-	id: string,
-	label: string,
-	kind: string,
-	requiresInput: boolean,
-	warning: string | null,
-};
-
-export type GraphAttention = GraphAttention_Serialize | GraphAttention_Deserialize;
-
-export type GraphAttention_Deserialize = {
-	id: string,
-	kind: string,
-	priority: string,
-	label: string,
-	nodeId?: string | null,
-};
-
-export type GraphAttention_Serialize = {
-	id: string,
-	kind: string,
-	priority: string,
-	label: string,
-	nodeId: string | null,
-};
-
-export type GraphChanged = GraphChanged_Serialize | GraphChanged_Deserialize;
-
-export type GraphChanged_Deserialize = {
-	type: string,
-	initiativeId: string,
-	revision: number,
-	nodeId?: string | null,
-};
-
-export type GraphChanged_Serialize = {
-	type: string,
-	initiativeId: string,
-	revision: number,
-	nodeId: string | null,
-};
-
-export type GraphCommand = GraphCommand_Serialize | GraphCommand_Deserialize;
-
-export type GraphCommand_Deserialize = { type: "createInitiative"; input: CreateGraph_Deserialize } | { type: "applyAction"; initiativeId: string; expectedRevision: number; nodeId: string; actionId: string; input: GraphInput_Deserialize } | { type: "linkSession"; initiativeId: string; expectedRevision: number; nodeId: string; sessionId: number; sessionKey: string } | { type: "updateViewState"; initiativeId: string; expectedRevision: number; viewState: GraphViewPatch_Deserialize } | { type: "archiveInitiative"; initiativeId: string; expectedRevision: number };
-
-export type GraphCommand_Serialize = { type: "createInitiative"; input: CreateGraph_Serialize } | { type: "applyAction"; initiativeId: string; expectedRevision: number; nodeId: string; actionId: string; input: GraphInput_Serialize } | { type: "linkSession"; initiativeId: string; expectedRevision: number; nodeId: string; sessionId: number; sessionKey: string } | { type: "updateViewState"; initiativeId: string; expectedRevision: number; viewState: GraphViewPatch_Serialize } | { type: "archiveInitiative"; initiativeId: string; expectedRevision: number };
-
-export type GraphEdge = GraphEdge_Serialize | GraphEdge_Deserialize;
-
-export type GraphEdge_Deserialize = {
-	id: string,
-	from: string,
-	to: string,
-	relation: string,
-	data?: GraphSequence | null,
-};
-
-export type GraphEdge_Serialize = {
-	id: string,
-	from: string,
-	to: string,
-	relation: string,
-	data: GraphSequence | null,
-};
-
-export type GraphError = { code: "unavailable"; message: string } | { code: "storage"; message: string } | { code: "invalidDocument"; message: string } | { code: "rejected"; message: string } | { code: "conflict"; message: string };
-
-export type GraphHistory = GraphHistory_Serialize | GraphHistory_Deserialize;
-
-export type GraphHistory_Deserialize = {
-	id: string,
-	at: string,
-	message: string,
-	nodeId?: string | null,
-};
-
-export type GraphHistory_Serialize = {
-	id: string,
-	at: string,
-	message: string,
-	nodeId: string | null,
-};
-
-export type GraphInput = GraphInput_Serialize | GraphInput_Deserialize;
-
-export type GraphInput_Deserialize = {
-	title?: string | null,
-	summary?: string | null,
-	dimension?: string | null,
-	level?: string | null,
-	assessment?: string | null,
-	targetCustomer?: string | null,
-	rationale?: string | null,
-	successMeasures?: string[] | null,
-	acceptedUncertainty?: string | null,
-	capabilities?: string[] | null,
-};
-
-export type GraphInput_Serialize = {
-	title: string | null,
-	summary: string | null,
-	dimension: string | null,
-	level: string | null,
-	assessment: string | null,
-	targetCustomer: string | null,
-	rationale: string | null,
-	successMeasures: string[] | null,
-	acceptedUncertainty: string | null,
-	capabilities: string[] | null,
-};
-
-export type GraphInspector = GraphInspector_Serialize | GraphInspector_Deserialize;
-
-export type GraphInspector_Deserialize = {
-	sessions: LinkedSession_Deserialize[],
-	node: GraphNode_Deserialize,
-	meaning: string,
-	risks: { [key in string]: GraphRisk },
-	unknowns: string[],
-	suggestedMove: string,
-	actions: GraphAction_Deserialize[],
-	inputs: GraphEdge_Deserialize[],
-	outputs: GraphEdge_Deserialize[],
-	history: GraphHistory_Deserialize[],
-};
-
-export type GraphInspector_Serialize = {
-	sessions: LinkedSession_Serialize[],
-	node: GraphNode_Serialize,
-	meaning: string,
-	risks: { [key in string]: GraphRisk },
-	unknowns: string[],
-	suggestedMove: string,
-	actions: GraphAction_Serialize[],
-	inputs: GraphEdge_Serialize[],
-	outputs: GraphEdge_Serialize[],
-	history: GraphHistory_Serialize[],
-};
-
-export type GraphModule = {
-	id: string,
-	kind: string,
-	version: number,
-	region: string,
-	rootNodeId: string,
-};
-
-export type GraphNode = GraphNode_Serialize | GraphNode_Deserialize;
-
-export type GraphNodeData = GraphNodeData_Serialize | GraphNodeData_Deserialize;
-
-export type GraphNodeData_Deserialize = {
-	sessionKeys?: string[] | null,
-	desiredOutcome?: string | null,
-	capabilities?: string[] | null,
-	deliveryCapability?: string | null,
-	productBetNodeId?: string | null,
-	targetCustomer?: string | null,
-	rationale?: string | null,
-	successMeasures?: string[] | null,
-	acceptedUncertainty?: string | null,
-	sourceRevision?: number | null,
-	riskSnapshot?: { [key in string]: GraphRisk } | null,
-};
-
-export type GraphNodeData_Serialize = {
-	sessionKeys: string[] | null,
-	desiredOutcome: string | null,
-	capabilities: string[] | null,
-	deliveryCapability: string | null,
-	productBetNodeId: string | null,
-	targetCustomer: string | null,
-	rationale: string | null,
-	successMeasures: string[] | null,
-	acceptedUncertainty: string | null,
-	sourceRevision: number | null,
-	riskSnapshot: { [key in string]: GraphRisk } | null,
-};
-
-export type GraphNode_Deserialize = {
-	id: string,
-	moduleId: string,
-	kind: string,
-	capability: string,
-	title: string,
-	summary: string,
-	state: string,
-	revision: number,
-	parentId?: string | null,
-	data: GraphNodeData_Deserialize,
-	createdAt: string,
-	updatedAt: string,
-};
-
-export type GraphNode_Serialize = {
-	id: string,
-	moduleId: string,
-	kind: string,
-	capability: string,
-	title: string,
-	summary: string,
-	state: string,
-	revision: number,
-	parentId: string | null,
-	data: GraphNodeData_Serialize,
-	createdAt: string,
-	updatedAt: string,
-};
-
-export type GraphPan = {
-	x: number | null,
-	y: number | null,
-};
-
-export type GraphProjection = GraphProjection_Serialize | GraphProjection_Deserialize;
-
-export type GraphProjection_Deserialize = {
-	id: string,
-	revision: number,
-	regions: GraphRegion[],
-	nodes: GraphNode_Deserialize[],
-	edges: GraphEdge_Deserialize[],
-	attention: GraphAttention_Deserialize[],
-	viewState: GraphView,
-};
-
-export type GraphProjection_Serialize = {
-	id: string,
-	revision: number,
-	regions: GraphRegion[],
-	nodes: GraphNode_Serialize[],
-	edges: GraphEdge_Serialize[],
-	attention: GraphAttention_Serialize[],
-	viewState: GraphView,
-};
-
-export type GraphQuery = GraphQuery_Serialize | GraphQuery_Deserialize;
-
-export type GraphQuery_Deserialize = { type: "list"; includeArchived?: boolean } | { type: "initiative"; initiativeId: string } | { type: "inspect"; initiativeId: string; nodeId: string };
-
-export type GraphQuery_Serialize = { type: "list"; includeArchived: boolean } | { type: "initiative"; initiativeId: string } | { type: "inspect"; initiativeId: string; nodeId: string };
-
-export type GraphRegion = {
-	id: string,
-	title: string,
-	order: number,
-	modules: string[],
-};
-
-export type GraphRepository = GraphRepository_Serialize | GraphRepository_Deserialize;
-
-export type GraphRepository_Deserialize = {
-	path: string,
-	name?: string | null,
-};
-
-export type GraphRepository_Serialize = {
-	path: string,
-	name: string | null,
-};
-
-export type GraphResult = GraphResult_Serialize | GraphResult_Deserialize;
-
-export type GraphResult_Deserialize = {
-	initiatives: GraphSummary[],
-	initiative?: Initiative_Deserialize | null,
-	projection?: GraphProjection_Deserialize | null,
-	inspector?: GraphInspector_Deserialize | null,
-	event?: GraphChanged_Deserialize | null,
-};
-
-export type GraphResult_Serialize = {
-	initiatives: GraphSummary[],
-	initiative: Initiative_Serialize | null,
-	projection: GraphProjection_Serialize | null,
-	inspector: GraphInspector_Serialize | null,
-	event: GraphChanged_Serialize | null,
-};
-
-export type GraphRisk = {
-	level: string,
-	assessment: string,
-	nodeId: string,
-	updatedAt: string,
-};
-
-export type GraphSequence = {
-	deliverySequenceFor: string,
-};
-
-export type GraphSummary = {
-	id: string,
-	title: string,
-	desiredOutcome: string,
-	status: string,
-	revision: number,
-	attentionCount: number,
-	updatedAt: string,
-};
-
-export type GraphView = {
-	selectedNodeId: string,
-	expandedNodeIds: string[],
-	zoom: number | null,
-	pan: GraphPan,
-};
-
-export type GraphViewPatch = GraphViewPatch_Serialize | GraphViewPatch_Deserialize;
-
-export type GraphViewPatch_Deserialize = {
-	selectedNodeId?: string | null,
-	expandedNodeIds?: string[] | null,
-	zoom?: number | null,
-	pan?: GraphPan | null,
-};
-
-export type GraphViewPatch_Serialize = {
-	selectedNodeId: string | null,
-	expandedNodeIds: string[] | null,
-	zoom: number | null,
-	pan: GraphPan | null,
-};
-
 export type Health = {
 	ready: boolean,
-};
-
-export type Initiative = Initiative_Serialize | Initiative_Deserialize;
-
-export type Initiative_Deserialize = {
-	id: string,
-	title: string,
-	desiredOutcome: string,
-	status: string,
-	revision: number,
-	repositories: GraphRepository_Deserialize[],
-	modules: GraphModule[],
-	nodes: GraphNode_Deserialize[],
-	edges: GraphEdge_Deserialize[],
-	risks: { [key in string]: GraphRisk },
-	events: GraphHistory_Deserialize[],
-	viewState: GraphView,
-	createdAt: string,
-	updatedAt: string,
-};
-
-export type Initiative_Serialize = {
-	id: string,
-	title: string,
-	desiredOutcome: string,
-	status: string,
-	revision: number,
-	repositories: GraphRepository_Serialize[],
-	modules: GraphModule[],
-	nodes: GraphNode_Serialize[],
-	edges: GraphEdge_Serialize[],
-	risks: { [key in string]: GraphRisk },
-	events: GraphHistory_Serialize[],
-	viewState: GraphView,
-	createdAt: string,
-	updatedAt: string,
 };
 
 export type LaunchRequest = LaunchRequest_Serialize | LaunchRequest_Deserialize;
@@ -494,36 +82,6 @@ export type LaunchRequest_Serialize = {
 	rows: number,
 };
 
-export type LinkedSession = LinkedSession_Serialize | LinkedSession_Deserialize;
-
-export type LinkedSessionState = "running" | "stopped" | "missing";
-
-export type LinkedSession_Deserialize = {
-	sessionId?: number | null,
-	sessionKey: string,
-	label: string,
-	role: string,
-	state: LinkedSessionState,
-};
-
-export type LinkedSession_Serialize = {
-	sessionId: number | null,
-	sessionKey: string,
-	label: string,
-	role: string,
-	state: LinkedSessionState,
-};
-
-export type ManagedRun = {
-	id: string,
-	initiativeId: string,
-	nodeId: string,
-	title: string,
-	revision: number,
-	artifacts: ArtifactRevision[],
-	approvals: RunApproval[],
-};
-
 export type ProfilePreferences = ProfilePreferences_Serialize | ProfilePreferences_Deserialize;
 
 export type ProfilePreferences_Deserialize = {
@@ -537,26 +95,6 @@ export type ProfilePreferences_Serialize = {
 };
 
 export type ProfileTheme = "system" | "light" | "dark";
-
-export type Provider = "codex" | "claude" | "openCode";
-
-export type RunApproval = {
-	phase: RunPhase,
-	artifactRevision: number,
-	testSeamsConfirmed: boolean,
-};
-
-export type RunArtifact = { phase: "shape"; markdown: string; conversationRevision: number; documentationRevision: string } | { phase: "spec"; markdown: string } | { phase: "tickets"; markdown: string; tickets: Ticket[] };
-
-export type RunCommand = RunCommand_Serialize | RunCommand_Deserialize;
-
-export type RunCommand_Deserialize = { type: "create"; initiativeId: string; nodeId: string; title: string } | { type: "edit"; runId: string; expectedRevision: number; artifact: RunArtifact } | { type: "approve"; runId: string; expectedRevision: number; phase: RunPhase; artifactRevision: number; testSeamsConfirmed?: boolean };
-
-export type RunCommand_Serialize = { type: "create"; initiativeId: string; nodeId: string; title: string } | { type: "edit"; runId: string; expectedRevision: number; artifact: RunArtifact } | { type: "approve"; runId: string; expectedRevision: number; phase: RunPhase; artifactRevision: number; testSeamsConfirmed: boolean };
-
-export type RunError = { code: "rejected"; message: string } | { code: "conflict"; message: string } | { code: "storage"; message: string };
-
-export type RunPhase = "shape" | "spec" | "tickets";
 
 export type SelectedWorkspace = {
 	id: number,
@@ -585,13 +123,6 @@ export type SessionSummary_Serialize = {
 	exitCode: number | null,
 };
 
-export type ShapeEvidence = {
-	conversationRevision: number,
-	documentationRevision: string,
-	conversation: string,
-	documentation: string,
-};
-
 export type Snapshot = Snapshot_Serialize | Snapshot_Deserialize;
 
 export type Snapshot_Deserialize = {
@@ -610,35 +141,24 @@ export type Snapshot_Serialize = {
 	stopped: boolean,
 };
 
-export type Status = "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
+export type TerminalDefaults = TerminalDefaults_Serialize | TerminalDefaults_Deserialize;
 
-export type TerminalDefaults = {
+export type TerminalDefaults_Deserialize = {
 	program: string,
 	directory: string,
+	harnesses: CliHarness_Deserialize[],
+};
+
+export type TerminalDefaults_Serialize = {
+	program: string,
+	directory: string,
+	harnesses: CliHarness_Serialize[],
 };
 
 export type TerminalError = {
 	code: string,
 	message: string,
 };
-
-export type Ticket = {
-	id: string,
-	title: string,
-	dependencies: string[],
-	behavior: string,
-	acceptanceCriteria: string[],
-	testSeams: string[],
-	verificationGuidance: string[],
-	contextNotes: string[],
-};
-
-export type Usage = {
-	inputTokens: number,
-	outputTokens: number,
-};
-
-export type WorkerRole = "implement" | "verify";
 
 export type WorkspaceChanges = {
 	supported: boolean,

@@ -1,48 +1,68 @@
-# Release Readiness Checklist
+# Tauri Release Readiness Checklist
 
-Agentic Command v1 supports native Windows and native Linux. macOS and WSL/WSLg
-are not supported release targets.
+The release targets are Windows 11 x64 (per-user NSIS installer) and Ubuntu
+24.04 LTS amd64 (Debian package). See the
+[installed release verification record](research/tauri-release-verification.md)
+for tested OS builds, installer hashes, results and remaining checks.
 
 ## Versioning
 
 - Use semantic versioning.
-- Keep pre-1.0 releases in the `0.x` line while workflows may still change.
-- Update `package.json`, release notes, and the packaged artifact together.
+- Keep pre-1.0 releases in the 0.x line while workflows may still change.
+- Align the version in package.json, src-tauri/Cargo.toml, Tauri configuration,
+  release notes and packaged artifacts.
 
 ## Automated gates
 
-- `npm ci`
-- `npm run check`
-- `npm test -- --runInBand`
-- `npm run test:e2e`
-- `npm audit --audit-level=moderate`
+Run the native host CI matrix on Windows and Ubuntu. Verify dependency install,
+Rust formatting, strict Clippy, Rust unit tests, TypeScript checks, generated IPC
+binding drift, mock IPC renderer tests, native terminal and profile smoke tests,
+and clean release package payloads. Verify concurrent terminal sessions, workspace editing and Git integration with deterministic fixtures. Review any explicit skipped or partial checks.
 
-## Fresh Windows and Linux machines
+Build the production packages on their native hosts without smoke features:
 
-- Install on clean Windows and Ubuntu LTS systems without Node.js or a development checkout present.
-- Launch from the Windows Start menu or Linux application launcher, then open a second instance.
-- Verify the first-run warning when `claude` is absent from `PATH`.
-- Install or expose an agent CLI and verify the readiness message updates.
-- Start, stop, restart, remove, and switch between multiple sessions.
-- Verify working directories containing spaces, Unicode, and long paths.
-- Exercise permission prompts and interactive agent questions.
-- Verify quick-open, editing, saving, autosave, and modified-file refresh.
-- Confirm terminal history survives relaunch and is not plaintext on disk.
-- Confirm Clear history retains running sessions and removes stopped sessions.
-- Confirm Copy diagnostics and Open data folder work without DevTools.
-- Test light, dark, system theme, keyboard-only navigation, and 125%/150% DPI.
-- Test long-running output, large workspaces, offline startup, and CLI failure.
-- On Windows, re-run the suite with antivirus and Windows Defender enabled.
-- On Linux, verify GNOME Keyring or KWallet-backed history protection and confirm history is omitted when only `basic_text` storage is available.
-- On Linux, verify executable permissions, CLI discovery from the desktop-session `PATH`, and behavior under X11 and Wayland where available.
+- Windows — npm run tauri:package -- --bundles nsis
+- Ubuntu — npm run tauri:package -- --bundles deb
+
+Audit the Rust and JavaScript dependency resolutions before deciding release
+readiness.
+
+## Installed Windows and Ubuntu
+
+- Install as documented from the same successful native host run on fresh OS
+  images without Node.js or a development checkout. Use Windows WebView2 and
+  Ubuntu WebKitGTK 4.1/GTK 3. Verify Git and desktop keyring availability.
+- Launch from the Windows Start menu or Linux application launcher as a regular
+  user. Verify restoring the window on second launch.
+- Test CLI command discovery, an unavailable CLI, interactive prompts and
+  errors. Run a live Codex launch on the Windows test machine. Record Claude Code and OpenCode availability, with absent installations expected on that machine.
+- Start, stop, restart, remove and switch between sessions. Verify terminal
+  input, Unicode streaming, manual terminal ownership and process cleanup.
+- Exercise working directories with spaces, Unicode and long paths.
+- Verify quick-open, modified files, editing and saving with exact UTF-8
+  content and saved file reopen after app relaunch.
+- Exercise Git status and playbooks in a disposable repository with staged, unstaged and untracked changes.
+- Confirm terminal history survives relaunch without plaintext on disk when
+  protected storage is available. Exercise DPAPI on Windows and Secret Service
+  on Linux. Confirm new output is omitted from disk when protection is unavailable.
+- Confirm profile isolation and unchanged hashes of existing Electron data.
+- Close a stopped session and confirm its saved terminal history is removed.
+- Inspect bounded local diagnostics in the documented profile directory.
+- Test light, dark, system theme, keyboard shortcuts and 125%/150% DPI.
+- Test long-running output, large workspaces, offline startup and CLI failure.
+- On Windows, rerun security-sensitive lifecycle checks with Defender enabled.
+- On Ubuntu, verify executable permissions, desktop-session PATH, and X11
+  and Wayland where available.
+- Repeat and record installed terminal performance measurements.
 
 ## Release artifact
 
-- Verify product name, publisher, application ID, version, and icons.
-- Verify native `node-pty` binaries on a clean machine.
-- Generate a complete third-party license report.
-- Sign the executable and installer.
-- Produce and verify AppImage and Debian artifacts for Linux.
-- Confirm uninstall behavior and whether user data is preserved.
-- Exercise install, upgrade, rollback, and uninstall paths.
-- Publish checksums, release notes, privacy information, and support guidance.
+- Verify product name, publisher, version, icons, application ID
+  (com.jvdub.agentic-command.tauri) and selected native bundle formats.
+- Inspect each package payload and confirm the release executable launches.
+- Generate a complete third-party license and notice report.
+- Verify platform signing and release distribution requirements.
+- Exercise fresh install and uninstall paths. Record whether
+  profile data remains and verify launcher and binary removal.
+- Publish package checksums, release notes, privacy information and support
+  guidance once release gates pass.

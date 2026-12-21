@@ -1,4 +1,4 @@
-import { _electron as electron, chromium } from "@playwright/test";
+import { chromium } from "@playwright/test";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -13,9 +13,9 @@ const windows = process.platform === "win32";
 const arguments_ = process.argv.slice(2);
 const modes = arguments_.filter((argument) => argument.startsWith("--"));
 const [binaryArg, trialsArg = "3", extra] = arguments_.filter((argument) => !argument.startsWith("--"));
-const tauriOnly = modes[0] === "--tauri-only";
+const validMode = modes.length === 0 || (modes.length === 1 && modes[0] === "--tauri-only");
 const trials = Number(trialsArg);
-if (!binaryArg || extra || modes.length !== Number(tauriOnly) || !Number.isInteger(trials) || trials < 1 || trials > 20 ||
+if (!binaryArg || extra || !validMode || !Number.isInteger(trials) || trials < 1 || trials > 20 ||
     !["win32", "linux"].includes(process.platform)) {
   throw new Error("Usage: node scripts/benchmark-desktop-terminal.mjs <tauri-binary> [1-20 trials] [--tauri-only]");
 }
@@ -74,21 +74,7 @@ function playwrightView(page, pid, close) {
   };
 }
 
-async function openElectron(profile) {
-  const env = { ...process.env, APPDATA: profile, LOCALAPPDATA: profile };
-  delete env.ELECTRON_RUN_AS_NODE;
-  const args = [`--user-data-dir=${profile}`, root];
-  if (process.env.CI) args.unshift("--disable-gpu", "--no-sandbox");
-  const app = await electron.launch({ args, cwd: root, env });
-  try {
-    const page = await app.firstWindow();
-    await page.waitForLoadState("domcontentloaded");
-    return playwrightView(page, app.process().pid, () => app.close());
-  } catch (error) {
-    await app.close();
-    throw error;
-  }
-}
+class DebuggerUnavailable extends Error {}
 
 async function openWebView2(profile) {
   const port = await getPort();
@@ -103,7 +89,20 @@ async function openWebView2(profile) {
     try { await browser?.close(); } finally { await terminate(app); }
   };
   try {
-    await poll("WebView2 debugger", async () => (await fetch(`${endpoint}/json/version`).catch(() => null))?.ok);
+    try {
+      await poll("WebView2 debugger", async () => {
+        if (app.child.exitCode !== null || app.child.signalCode !== null) {
+          throw new Error("App exited before the WebView2 debugger became available");
+        }
+        return (await fetch(`${endpoint}/json/version`).catch(() => null))?.ok;
+      }, 45_000);
+    } catch (error) {
+      const ready = await readFile(join(profile, "webview-ready"), "utf8").catch(() => "");
+      if (error.message === "Timed out waiting for WebView2 debugger" && ready === "ready\n") {
+        throw new DebuggerUnavailable("WebView2 rendered the app but did not expose its debugging endpoint.");
+      }
+      throw error;
+    }
     browser = await chromium.connectOverCDP(endpoint, { timeout: 10_000 });
     const context = browser.contexts()[0];
     const page = context.pages()[0] ?? await context.waitForEvent("page", { timeout: 10_000 });
@@ -207,38 +206,19 @@ async function memory(pid) {
   return [app, ...descendants(table, pid)].reduce((total, entry) => total + entry.kib, 0) / 1024;
 }
 
-async function startTerminal(view, engine) {
-  const button = engine === "Electron" ? "#new-session-button" : "#terminal-start";
-  await poll(`${engine} start control`, () => view.evaluate(
-    (selector) => document.readyState === "complete" && document.querySelector(selector)?.disabled === false,
-    button,
+async function startTerminal(view) {
+  await poll("Tauri start control", () => view.evaluate(
+    () => document.readyState === "complete" && document.querySelector("#terminal-start")?.disabled === false,
   ));
-  if (engine === "Electron") {
-    await view.evaluate(() => {
-      const region = document.querySelector("#toast-region");
-      window.benchmarkNotices = [];
-      if (region) {
-        new MutationObserver(() => {
-          for (const toast of region.querySelectorAll(".toast")) {
-            const notice = toast.textContent.trim();
-            if (notice && !window.benchmarkNotices.includes(notice)) window.benchmarkNotices.push(notice);
-          }
-        }).observe(region, { childList: true, subtree: true });
-      }
-      document.querySelector("#new-session-button").click();
-    });
-  }
-  await view.evaluate(({ engine, executable, root, fixture }) => {
-    const values = engine === "Electron"
-      ? { "#label": "Benchmark", "#command": executable, "#args": fixture, "#cwd": root }
-      : { "#terminal-program": executable, "#terminal-args": JSON.stringify([fixture]), "#terminal-directory": root };
+  await view.evaluate(({ executable, root, fixture }) => {
+    const values = { "#terminal-program": executable, "#terminal-args": JSON.stringify([fixture]), "#terminal-directory": root };
     for (const [selector, value] of Object.entries(values)) {
       const field = document.querySelector(selector);
       field.value = value;
       field.dispatchEvent(new Event("input", { bubbles: true }));
     }
-    document.querySelector(engine === "Electron" ? "#start-session" : "#terminal-start").click();
-  }, { engine, executable: process.execPath, root, fixture });
+    document.querySelector("#terminal-start").click();
+  }, { executable: process.execPath, root, fixture });
 }
 
 function screenHas(view, text) {
@@ -250,16 +230,12 @@ function screenHas(view, text) {
 
 async function reportFailure(engine, view, profile) {
   const state = await view?.evaluate(() => ({
-    notices: window.benchmarkNotices?.slice(-8),
-    commandReadiness: document.querySelector("#command-readiness")?.textContent?.trim(),
     nativeStatus: document.querySelector("#native-status")?.textContent?.trim(),
     terminalRows: document.querySelector("#terminal .xterm-rows")?.textContent?.slice(-1000),
   })).catch(() => null);
   console.error(`${engine} benchmark state: ${JSON.stringify({ ...state, rendererErrors: view?.errors })}`);
-  if (engine === "Electron") {
-    const diagnostics = await readFile(join(profile, "agentic-command.log"), "utf8").catch(() => "");
-    if (diagnostics) console.error(diagnostics.trimEnd().split("\n").slice(-12).join("\n"));
-  }
+  const diagnostics = await readFile(join(profile, "agentic-command.log"), "utf8").catch(() => "");
+  if (diagnostics) console.error(diagnostics.trimEnd().split("\n").slice(-12).join("\n"));
 }
 
 async function measure(engine) {
@@ -267,8 +243,8 @@ async function measure(engine) {
   let view;
   try {
     const started = performance.now();
-    view = await (engine === "Electron" ? openElectron : windows ? openWebView2 : openWebKit)(profile);
-    await startTerminal(view, engine);
+    view = await (windows ? openWebView2 : openWebKit)(profile);
+    await startTerminal(view);
     await poll("terminal prompt", () => screenHas(view, "BENCH-PROMPT>"));
     const coldPromptMs = performance.now() - started;
     await wait(750);
@@ -302,14 +278,20 @@ async function measure(engine) {
   }
 }
 
-const results = tauriOnly ? { Tauri: [] } : { Electron: [], Tauri: [] };
+const results = { Tauri: [] };
 for (let trial = 0; trial < trials; trial++) {
-  const order = tauriOnly ? ["Tauri"] : trial % 2 === 0 ? ["Electron", "Tauri"] : ["Tauri", "Electron"];
-  for (const engine of order) {
-    const sample = await measure(engine);
-    results[engine].push(sample);
-    console.error(`${engine} trial ${trial + 1}: ${JSON.stringify(sample)}`);
+  let sample;
+  try {
+    sample = await measure("Tauri");
+  } catch (error) {
+    if (error instanceof DebuggerUnavailable && process.env.GITHUB_ACTIONS === "true") {
+      console.error(error.message);
+      process.exit(77);
+    }
+    throw error;
   }
+  results.Tauri.push(sample);
+  console.error(`Tauri trial ${trial + 1}: ${JSON.stringify(sample)}`);
 }
 function median(values) {
   const sorted = [...values].sort((a, b) => a - b);
@@ -325,7 +307,7 @@ const medians = Object.fromEntries(Object.entries(results).map(([engine, samples
 const report = JSON.stringify({
   host: { os: platform(), version: version(), kernel: release(), arch: arch(), cpu: cpus()[0]?.model },
   node: process.version,
-  appBuild: { ...(!tauriOnly && { Electron: "repository source" }), Tauri: basename(binary) },
+  appBuild: { Tauri: basename(binary) },
   trials, medians, results,
 }, null, 2);
 if (process.env.AGENTIC_BENCHMARK_OUTPUT) {

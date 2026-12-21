@@ -62,12 +62,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --ignore-scripts
+      - run: npm ci
       - name: Install, relaunch, and uninstall on Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           New-Item -ItemType Directory -Path install-logs -Force | Out-Null
           ./scripts/smoke-tauri-install.ps1 -PackageDirectory package *>&1 | Tee-Object install-logs/lifecycle.log
       - name: Install, relaunch, and uninstall on Ubuntu
