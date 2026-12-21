@@ -19,6 +19,7 @@ const temporary = await mkdtemp(join(tmpdir(), "agentic editor "));
 const profile = join(temporary, "profile");
 const folder = join(temporary, "workspace");
 const file = join(folder, "fixture.txt");
+class DebuggerUnavailable extends Error {}
 const original = "Before editing";
 const saved = "Saved from the installed app — café";
 await mkdir(folder);
@@ -30,6 +31,7 @@ async function visit(expected, edit) {
   const { port } = server.address();
   await new Promise((done) => server.close(done));
   const endpoint = `http://127.0.0.1:${port}`;
+  await rm(join(profile, "webview-ready"), { force: true });
   const child = spawn(resolve(executable), [], {
     env: {
       ...launchEnv,
@@ -45,7 +47,12 @@ async function visit(expected, edit) {
   try {
     const deadline = Date.now() + 45000;
     while (!(await fetch(endpoint + "/json/version").catch(() => null))?.ok) {
-      if (child.exitCode !== null || Date.now() > deadline) throw new Error(`WebView2 debugger did not start (app exit code: ${child.exitCode})`);
+      if (child.exitCode !== null || child.signalCode !== null) throw new Error(`App exited before debugging became available: ${child.exitCode}`);
+      if (Date.now() > deadline) {
+        const ready = await readFile(join(profile, "webview-ready"), "utf8").catch(() => "");
+        if (ready === "ready\n") throw new DebuggerUnavailable("WebView2 rendered the app but did not expose its debugging endpoint.");
+        throw new Error("App startup did not produce the WebView readiness marker.");
+      }
       await Promise.race([exited, wait(100)]);
     }
     browser = await chromium.connectOverCDP(endpoint, { timeout: 10000 });
@@ -85,6 +92,10 @@ try {
   await visit(original, true);
   await visit(saved, false);
   console.log("Native Windows folder picker and editor saved and reopened UTF-8 after relaunch");
+} catch (error) {
+  if (!(error instanceof DebuggerUnavailable) || process.env.GITHUB_ACTIONS !== "true") throw error;
+  console.error(error.message);
+  process.exitCode = 77;
 } finally {
   await rm(temporary, { recursive: true, force: true, maxRetries: 7, retryDelay: 200 });
 }

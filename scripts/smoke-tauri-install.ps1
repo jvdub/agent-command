@@ -25,15 +25,32 @@ try {
     & "$PSScriptRoot/smoke-tauri-host.ps1" -Binary $binary
     & "$PSScriptRoot/smoke-tauri-host.ps1" -Binary $binary
 
-    node scripts/smoke-installed-editor.mjs $binary
-    if ($LASTEXITCODE -ne 0) { throw 'Installed editor check failed.' }
-    $env:AGENTIC_BENCHMARK_OUTPUT = "install-logs/benchmark.json"
+    # Keep the production lifecycle gate separate from hosted CDP availability.
+    # Only the explicit readiness-proven infrastructure code permits a partial
+    # hosted record. All editor, save, and application startup failures fail CI.
+    $previousNativePreference = $PSNativeCommandUseErrorActionPreference
+    $PSNativeCommandUseErrorActionPreference = $false
     try {
-        node scripts/benchmark-desktop-terminal.mjs $binary 3 --tauri-only
+        node scripts/smoke-installed-editor.mjs $binary
+        $editorExit = $LASTEXITCODE
     } finally {
-        Remove-Item Env:AGENTIC_BENCHMARK_OUTPUT -ErrorAction SilentlyContinue
+        $PSNativeCommandUseErrorActionPreference = $previousNativePreference
     }
-    if ($LASTEXITCODE -ne 0) { throw 'Installed terminal benchmark failed.' }
+    if ($editorExit -eq 77) {
+        $limitation = 'Hosted WebView2 rendered the application but did not expose its debugging endpoint; editor and interactive benchmark remain unverified on this runner. Physical Windows verification is recorded separately.'
+        Write-Warning $limitation
+        Set-Content -Encoding utf8 install-logs/interactive-unavailable.txt $limitation
+    } elseif ($editorExit -ne 0) {
+        throw 'Installed editor check failed.'
+    } else {
+        $env:AGENTIC_BENCHMARK_OUTPUT = "install-logs/benchmark.json"
+        try {
+            node scripts/benchmark-desktop-terminal.mjs $binary 3 --tauri-only
+            if ($LASTEXITCODE -ne 0) { throw 'Installed terminal benchmark failed.' }
+        } finally {
+            Remove-Item Env:AGENTIC_BENCHMARK_OUTPUT -ErrorAction SilentlyContinue
+        }
+    }
     node scripts/smoke-installed-profile.mjs $binary
     if ($LASTEXITCODE -ne 0) { throw 'Installed profile isolation check failed.' }
 } finally {

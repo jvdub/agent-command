@@ -57,6 +57,31 @@ The [0c894b8 hosted run](https://github.com/jvdub/agent-command/actions/runs/503
 
 Windows Server 2025 build 26100 installed and launched the NSIS package twice and verified the default profile fixture. Its editor check stopped waiting for WebView2 debugging to initialize. Uninstall cleanup ran. A follow-up run adds launch diagnostics and a longer deadline, and orders the profile test after interactive checks.
 
+## Physical Windows installed lifecycle
+
+A regular, non-elevated Windows 11 Pro x64 account was checked for existing installer registration and launcher shortcuts before installing. The extracted package used for the earlier benchmark was rebuilt from the packaging branch before the installation test. The NSIS installer SHA-256 was `4d7e4eff4013d7529fda6682958fbc7721112d06b20229248d7e475dfae37e3b`.
+
+The per-user installer ran with a unique temporary installation directory. The installed executable launched twice, the real folder picker and editor saved exact UTF-8 bytes and reopened the file after relaunch, and three installed terminal trials completed. The uninstaller removed the executable and registry entry; no Agentic Command shortcut remained. The separate Tauri profile was retained. The real Electron profile JSON files retained their earlier hashes.
+
+| Installed Windows Tauri | Cold prompt | Idle working set | Sustained working set | Loaded echo |
+| --- | ---: | ---: | ---: | ---: |
+| Intel Core i9-11950H, Node 24.13.0 | 686.3 ms | 458.5 MiB | 486.7 MiB | 39.9 ms |
+
+The original paired benchmark was also repeated against a temporary installed Windows build using three alternating Electron/Tauri trials. The same non-elevated account uninstalled the test package again.
+
+| App | Cold prompt | Idle working set | Sustained working set | Loaded echo |
+| --- | ---: | ---: | ---: | ---: |
+| Electron reference | 764.3 ms | 526.9 MiB | 546.1 MiB | 43.9 ms |
+| Installed Tauri | 698.7 ms | 454.6 MiB | 484.7 MiB | 33.3 ms |
+
+## Hosted Ubuntu full installed verification
+
+The [6a6000e hosted Ubuntu lifecycle](https://github.com/jvdub/agent-command/actions/runs/50349618211/job/155331594376) passed the full sequence, including the actual GTK folder chooser, editor save/reopen, terminal, default-profile fixture isolation, installed benchmark, and removal of both binary and launcher. The package SHA-256 was `0762561713739bf7081b29c8f3de3ebdcd70dbd8b190733a27f472f4346d3fa7`. Ubuntu 24.04.5 LTS, x64, kernel 7.0.0-1018-aws, Intel Xeon 6975P-C, Node 22.23.5.
+
+| Installed Ubuntu Tauri | Cold prompt | Idle RSS | Sustained RSS | Loaded echo |
+| --- | ---: | ---: | ---: | ---: |
+| Three trials | 958.0 ms | 612.1 MiB | 628.1 MiB | 38.9 ms |
+
 ## Verification still open
 
-Clean, installed-app checks and installed benchmarks are pending on both native platforms. The WSL comparison stopped before the first trial because the Electron reference installation was incomplete. The extracted Debian executable passed its launch check independently.
+Physical Windows and native hosted Ubuntu passed installed terminal, editor, relaunch and uninstall checks. Hosted Windows interactive checks remain open where the runner cannot expose WebView2 debugging; the lifecycle harness records this as an explicit partial hosted result only after the application proves it rendered. A clean Windows VM with a fresh OS image and a same-machine paired Electron installed benchmark on native Ubuntu remain unverified. The WSL comparison stopped before the first trial because the Electron reference installation was incomplete. The extracted Debian executable passed its launch check independently.
