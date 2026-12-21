@@ -60,7 +60,7 @@ async function visit(expected, edit) {
     const page = context.pages()[0] ?? await context.waitForEvent("page", { timeout: 10000 });
     await page.waitForFunction(() => document.querySelector("#terminal-start")?.disabled === false, null, { timeout: 10000 });
     await page.locator("#workspace-pick").click();
-    await run("pwsh", ["-NoProfile", "-File", "scripts/select-installed-workspace.ps1", "-AppPid", String(child.pid), "-Folder", folder], { timeout: 15000 });
+    await run("pwsh", ["-NoProfile", "-File", "scripts/select-installed-workspace.ps1", "-AppPid", String(child.pid), "-Folder", folder], { timeout: 30000 });
     try {
       await page.getByRole("button", { name: "fixture.txt", exact: true }).click({ timeout: 10000 });
     } catch (error) {

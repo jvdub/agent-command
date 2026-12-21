@@ -7,6 +7,13 @@ on:
       - '.github/workflows/tauri-terminal-benchmark.yml'
       - 'scripts/benchmark-desktop-terminal.mjs'
       - 'scripts/fixtures/terminal-benchmark.cjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'src-tauri/**'
+      - 'src/tauri-renderer/**'
+      - 'src/renderer/**'
+      - 'vite.config.mjs'
+      - 'tsconfig.tauri.json'
   workflow_dispatch:
 
 permissions:
