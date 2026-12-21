@@ -45,11 +45,14 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $false
           node scripts/benchmark-desktop-terminal.mjs src-tauri/target/release/agentic-command.exe | Tee-Object -FilePath terminal-benchmark.json
-          if ($LASTEXITCODE -eq 77) {
+          $benchmarkExit = $LASTEXITCODE
+          if ($benchmarkExit -eq 77) {
             $limitation = 'Hosted WebView2 rendered the app but did not expose the debugger. Interactive benchmark remains unverified on this runner.'
             Write-Warning $limitation
             Set-Content terminal-benchmark.json (@{ status = 'unavailable'; reason = $limitation } | ConvertTo-Json)
-          } elseif ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            exit 0
+          }
+          exit $benchmarkExit
       - if: runner.os == 'Linux'
         shell: bash
         run: |
