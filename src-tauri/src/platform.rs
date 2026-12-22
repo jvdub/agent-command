@@ -3,6 +3,7 @@ use crate::features::sessions::{
     TerminalError,
 };
 use crate::infrastructure::diagnostics::Operation;
+use crate::infrastructure::pty::find_harness;
 use serde::Serialize;
 use std::{error::Error, fs, io, path::PathBuf};
 use tauri::{Manager, WebviewWindowBuilder};
@@ -190,32 +191,6 @@ pub struct CliHarness {
     program: Option<PathBuf>,
 }
 
-fn find_harness(name: &str, paths: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
-    let extensions: &[&str] = if cfg!(windows) {
-        &[".exe", ".cmd", ".bat", ".com"]
-    } else {
-        &[""]
-    };
-    for directory in paths.filter(|directory| directory.is_absolute()) {
-        for extension in extensions {
-            let candidate = directory.join(format!("{name}{extension}"));
-            if let Ok(metadata) = candidate.metadata() {
-                #[cfg(unix)]
-                let executable = {
-                    use std::os::unix::fs::PermissionsExt;
-                    metadata.permissions().mode() & 0o111 != 0
-                };
-                #[cfg(not(unix))]
-                let executable = true;
-                if metadata.is_file() && executable {
-                    return Some(candidate);
-                }
-            }
-        }
-    }
-    None
-}
-
 #[tauri::command]
 pub fn profile_get_preferences(
     session: tauri::State<'_, Session>,
@@ -283,6 +258,32 @@ pub fn terminal_defaults(app: tauri::AppHandle) -> Result<TerminalDefaults, Stri
         directory,
         harnesses,
     })
+}
+
+#[tauri::command]
+pub async fn terminal_pick_directory(
+    window: tauri::WebviewWindow,
+) -> Result<Option<PathBuf>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    if window.label() != "main" {
+        return Err("Directory selection is unavailable".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        window
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("Choose session folder")
+            .blocking_pick_folder()
+            .map(|folder| {
+                folder
+                    .into_path()
+                    .map_err(|_| "Invalid directory".to_string())
+            })
+            .transpose()
+    })
+    .await
+    .map_err(|_| "Could not choose a directory".to_string())?
 }
 
 #[tauri::command]
@@ -487,5 +488,27 @@ mod harness_tests {
         assert_eq!(find_harness("codex", paths()), Some(candidate));
         assert_eq!(find_harness("claude", paths()), None);
         assert_eq!(find_harness("opencode", paths()), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn discovery_prefers_standalone_codex_to_desktop_bundle() {
+        let root = tempfile::tempdir().unwrap();
+        let desktop = root
+            .path()
+            .join("WindowsApps/OpenAI.Codex_fixture/app/resources");
+        let standalone = root.path().join("bin");
+        fs::create_dir_all(&desktop).unwrap();
+        fs::create_dir_all(&standalone).unwrap();
+        fs::write(desktop.join("codex.exe"), "").unwrap();
+        fs::write(standalone.join("codex.cmd"), "").unwrap();
+        assert_eq!(
+            find_harness("codex", [desktop.clone(), standalone.clone()].into_iter()),
+            Some(standalone.join("codex.cmd"))
+        );
+        assert_eq!(
+            find_harness("codex", [desktop.clone()].into_iter()),
+            Some(desktop.join("codex.exe"))
+        );
     }
 }

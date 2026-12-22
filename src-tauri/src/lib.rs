@@ -67,6 +67,7 @@ fn ipc() -> tauri_specta::Builder<tauri::Wry> {
             platform::profile_set_theme,
             platform::profile_get_history,
             platform::terminal_defaults,
+            platform::terminal_pick_directory,
             platform::terminal_start,
             platform::terminal_open_manual,
             platform::terminal_restart,

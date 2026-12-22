@@ -43,6 +43,7 @@ try {
   const terminalRows = page.locator(".xterm-rows");
   const symbol = "frame " + String.fromCodePoint(128512);
   await page.locator("#terminal-launcher").click();
+  await page.getByRole("button", { name: /Shell \/ custom/ }).click();
   await page.locator("#terminal-args").fill(JSON.stringify(["-NoProfile", "-Command", script]));
   await page.locator("#terminal-start").click();
   await terminalRows.getByText("numbered-8").waitFor();
@@ -75,6 +76,7 @@ try {
     "exit 31",
   ].join("\n");
   await page.locator("#terminal-launcher").click();
+  await page.getByRole("button", { name: /Shell \/ custom/ }).click();
   await page.locator("#terminal-args").fill(JSON.stringify(["-NoProfile", "-Command", burst]));
   await page.locator("#terminal-start").click();
   await terminalRows.getByText("burst-1", { exact: true }).waitFor();
@@ -98,6 +100,7 @@ try {
     "exit 37",
   ].join("; ");
   await page.locator("#terminal-launcher").click();
+  await page.getByRole("button", { name: /Shell \/ custom/ }).click();
   await page.locator("#terminal-args").fill(JSON.stringify(["-NoProfile", "-Command", overflow]));
   await page.locator("#terminal-start").click();
   await terminalRows.getByText("waiting-for-overflow", { exact: true }).waitFor();

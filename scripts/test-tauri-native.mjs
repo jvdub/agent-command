@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { nativeTerminal, nativeWorkspace } from "../src/tauri-renderer/native.ts";
+import { parseLaunchArguments } from "../src/tauri-renderer/launchArguments.ts";
+
+test("launcher accepts ordinary arguments and quoted Windows paths", () => {
+  assert.deepEqual(parseLaunchArguments(""), []);
+  assert.deepEqual(parseLaunchArguments('resume --last'), ["resume", "--last"]);
+  assert.deepEqual(parseLaunchArguments('--cd "C:\\My Folder" ""'), ["--cd", "C:\\My Folder", ""]);
+  assert.deepEqual(parseLaunchArguments('["--version"]'), ["--version"]);
+  assert.throws(() => parseLaunchArguments('"unfinished'));
+});
 
 function withIpc(invoke) {
   const callbacks = new Map();

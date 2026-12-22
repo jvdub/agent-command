@@ -25,6 +25,7 @@ export function createDesktopControls({
   sendInterrupt: () => void;
 }) {
   const launcher = element<HTMLButtonElement>("terminal-launcher");
+  const emptyLauncher = element<HTMLButtonElement>("terminal-empty-launch");
   const launchForm = element<HTMLFormElement>("terminal-launch");
   const launchLabel = element<HTMLInputElement>("terminal-label");
   const menu = element<HTMLDetailsElement>("desktop-menu");
@@ -156,7 +157,7 @@ export function createDesktopControls({
   document.addEventListener("click", (event) => {
     if (!(event.target instanceof Node)) return;
     const target = event.target;
-    if (!launcher.contains(target) && !launchForm.contains(target) && !menu.contains(target)) {
+    if (!launcher.contains(target) && !emptyLauncher.contains(target) && !launchForm.contains(target) && !menu.contains(target)) {
       closeLauncher();
     }
     if (!menu.contains(target)) closeMenu();
@@ -205,6 +206,7 @@ export function createDesktopControls({
 
   return {
     activateLink,
+    openLauncher,
     closeLauncher,
     initTheme(initial: ProfileTheme) {
       preference = initial;

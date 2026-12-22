@@ -23,6 +23,7 @@ export const commands = {
 	profileSetTheme: (theme: ProfileTheme, options?: InvokeOptions) => typedError<null, TerminalError>(__TAURI_INVOKE("profile_set_theme", { theme }, options)),
 	profileGetHistory: (sessionId: number, options?: InvokeOptions) => typedError<number[], TerminalError>(__TAURI_INVOKE("profile_get_history", { sessionId }, options)),
 	terminalDefaults: (options?: InvokeOptions) => typedError<TerminalDefaults_Serialize, string>(__TAURI_INVOKE("terminal_defaults", undefined, options)),
+	terminalPickDirectory: (options?: InvokeOptions) => typedError<string | null, string>(__TAURI_INVOKE("terminal_pick_directory", undefined, options)),
 	terminalStart: (request: LaunchRequest_Deserialize, label: string | null, options?: InvokeOptions) => typedError<SessionSummary_Serialize, TerminalError>(__TAURI_INVOKE("terminal_start", { request, label }, options)),
 	terminalOpenManual: (ownerId: number, cols: number, rows: number, options?: InvokeOptions) => typedError<SessionSummary_Serialize, TerminalError>(__TAURI_INVOKE("terminal_open_manual", { ownerId, cols, rows }, options)),
 	terminalRestart: (id: number, cols: number, rows: number, options?: InvokeOptions) => typedError<SessionSummary_Serialize, TerminalError>(__TAURI_INVOKE("terminal_restart", { id, cols, rows }, options)),

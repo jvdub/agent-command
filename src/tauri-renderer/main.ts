@@ -7,6 +7,7 @@ import { TERMINAL_OPTIONS } from "../renderer/constants.js";
 import { createDesktopControls } from "./desktopControls";
 import { createWorkspaceBrowser } from "./workspaceBrowser";
 import { editorLinks } from "./editorLink";
+import { parseLaunchArguments } from "./launchArguments";
 import { getNativeHealth, nativeProfile, nativeTerminal } from "./native";
 import type { SessionSummary_Serialize as SessionSummary } from "./generated/bindings";
 
@@ -26,6 +27,14 @@ const picker = document.querySelector<HTMLSelectElement>("#terminal-sessions");
 const manual = document.querySelector<HTMLButtonElement>("#terminal-manual");
 const restart = document.querySelector<HTMLButtonElement>("#terminal-restart");
 const close = document.querySelector<HTMLButtonElement>("#terminal-close");
+const sessionList = document.querySelector<HTMLElement>("#session-list")!;
+const sessionListEmpty = document.querySelector<HTMLElement>("#session-list-empty")!;
+const emptyTerminal = document.querySelector<HTMLElement>("#terminal-empty")!;
+const sessionTitle = document.querySelector<HTMLElement>("#selected-session-title")!;
+const harnessCards = document.querySelector<HTMLElement>("#harness-cards")!;
+const advanced = document.querySelector<HTMLDetailsElement>("#terminal-advanced")!;
+const launchError = document.querySelector<HTMLElement>("#terminal-launch-error")!;
+const browse = document.querySelector<HTMLButtonElement>("#terminal-browse")!;
 if (!mount || !status || !form || !program || !harness || !args || !directory || !start || !stop ||
     !agent || !label || !picker || !manual || !restart || !close) {
   throw new Error("Terminal view could not mount");
@@ -81,6 +90,15 @@ function updateControls() {
   stop!.disabled = busy || !active;
   restart!.disabled = busy || !selection;
   close!.disabled = busy || !selection;
+  sessionTitle.textContent = selection?.label ?? "Terminal";
+  emptyTerminal.hidden = Boolean(selection);
+  for (const button of sessionList.querySelectorAll<HTMLButtonElement>("button")) {
+    const record = records.find(({ id }) => id === Number(button.dataset.id));
+    button.disabled = busy;
+    button.setAttribute("aria-current", String(record?.id === selectedId));
+    button.dataset.running = String(Boolean(record?.isRunning));
+    button.querySelector(".session-state")!.textContent = record?.isRunning ? "Running" : "Stopped";
+  }
 }
 
 async function stream(current: number) {
@@ -271,6 +289,27 @@ function setRecords(results: SessionSummary[]) {
     const owner = records.find(({ id }) => id === record.ownerId);
     return new Option(owner ? `${owner.label} / ${record.label}` : record.label, String(record.id));
   }));
+  sessionList.replaceChildren(...records.map((record) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "session-row";
+    button.dataset.id = String(record.id);
+    button.dataset.manual = String(record.ownerId !== null);
+    const dot = document.createElement("span");
+    dot.className = "session-dot";
+    dot.setAttribute("aria-hidden", "true");
+    const name = document.createElement("span");
+    name.className = "session-name";
+    name.textContent = record.label;
+    const state = document.createElement("span");
+    state.className = "session-state";
+    button.append(dot, name, state);
+    button.title = record.label;
+    button.addEventListener("click", () => void chooseRecord(record.id));
+    return button;
+  }));
+  sessionListEmpty.hidden = records.length > 0;
+  updateControls();
 }
 
 async function changeRecords(action: () => Promise<number | null>) {
@@ -293,6 +332,10 @@ async function changeRecords(action: () => Promise<number | null>) {
       // Preserve the operation's original error.
     }
     showError(error);
+    if (!form!.hidden) {
+      launchError.textContent = status!.textContent;
+      launchError.hidden = false;
+    }
   } finally {
     busy = false;
     updateControls();
@@ -322,26 +365,76 @@ mountTerminal();
 new ResizeObserver(() => fit.fit()).observe(mount);
 picker.addEventListener("change", () => void chooseRecord(Number(picker.value)));
 
+function syncHarness() {
+  for (const card of harnessCards.querySelectorAll<HTMLButtonElement>("button")) {
+    card.setAttribute("aria-pressed", String(!card.disabled && card.dataset.program === harness!.value));
+  }
+  const selected = harness!.selectedOptions[0];
+  start!.textContent = harness!.value ? `Start ${selected.textContent}` : "Start session";
+}
+
 harness.addEventListener("change", () => {
   program.value = harness.value || shellProgram;
-  args.value = "[]";
+  args.value = "";
   agent.checked = false;
+  advanced.open = !harness.value;
+  launchError.hidden = true;
+  syncHarness();
 });
 program.addEventListener("input", () => {
   if (harness.value && program.value !== harness.value) {
     harness.value = "";
     agent.checked = false;
+    syncHarness();
   }
 });
+
+function addHarnessCard(name: string, executable: string | null, detail: string) {
+  const card = document.createElement("button");
+  card.className = "harness-card";
+  card.type = "button";
+  card.dataset.program = executable ?? "";
+  card.disabled = executable === null;
+  const title = document.createElement("span");
+  title.textContent = name;
+  const description = document.createElement("small");
+  description.textContent = detail;
+  card.append(title, description);
+  card.addEventListener("click", () => {
+    harness!.value = executable ?? "";
+    harness!.dispatchEvent(new Event("change"));
+  });
+  harnessCards.append(card);
+}
+
+browse.addEventListener("click", async () => {
+  browse.disabled = true;
+  try {
+    const selected = await nativeTerminal.pickDirectory();
+    if (selected) directory!.value = selected;
+  } catch (error) {
+    launchError.textContent = String(error);
+    launchError.hidden = false;
+  } finally { browse.disabled = false; }
+});
+document.querySelector("#terminal-launch-close")!.addEventListener("click", () => desktop.closeLauncher(true));
+document.querySelector("#terminal-empty-launch")!.addEventListener("click", () => desktop.openLauncher());
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   if (start.disabled) return;
+  launchError.hidden = true;
+  let launchArgs: string[];
+  try {
+    launchArgs = parseLaunchArguments(args.value);
+  } catch (error) {
+    advanced.open = true;
+    launchError.textContent = error instanceof Error ? error.message : String(error);
+    launchError.hidden = false;
+    args.focus();
+    return;
+  }
   void changeRecords(async () => {
-    const launchArgs: unknown = JSON.parse(args.value);
-    if (!Array.isArray(launchArgs) || launchArgs.some((arg) => typeof arg !== "string")) {
-      throw new Error("Arguments must be a JSON array of strings");
-    }
     fit.fit();
     const created = await nativeTerminal.start({
       agent: agent.checked,
@@ -350,10 +443,12 @@ form.addEventListener("submit", (event) => {
       directory: directory.value,
       cols: terminal.cols,
       rows: terminal.rows,
-    }, label.value || null);
+    }, label.value.trim() || (program.value === harness.value ? harness.selectedOptions[0]?.textContent : null) || null);
     desktop.closeLauncher();
     agent.checked = false;
     label.value = "";
+    args.value = "";
+    advanced.open = !harness.value;
     return created.id;
   });
 });
@@ -393,7 +488,11 @@ void Promise.all([getNativeHealth(), nativeTerminal.defaults(), nativeTerminal.l
         option.textContent += " (not found on PATH)";
       }
       harness.add(option);
+      addHarnessCard(names[cli.name] ?? cli.name, cli.program, cli.program ? "Available" : "Not installed");
     }
+    addHarnessCard("Shell / custom", "", "Local terminal");
+    harness.value = defaults.harnesses.find((cli) => cli.program)?.program ?? "";
+    harness.dispatchEvent(new Event("change"));
     directory.value = defaults.directory;
     ready = health.ready;
     desktop.initTheme(preferences.theme);

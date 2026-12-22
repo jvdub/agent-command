@@ -59,11 +59,13 @@
     }
     for (const cli of defaults.harnesses) {
       find("#terminal-launcher").click();
-      harness.value = cli.program;
-      harness.dispatchEvent(new Event("change", { bubbles: true }));
+      const card = Array.from(document.querySelectorAll(".harness-card")).find((card) => card.dataset.program === cli.program);
+      if (!card || card.disabled) throw new Error("Missing available harness card");
+      card.click();
       if (program.value !== harness.value || find("#terminal-agent").checked) {
         throw new Error("CLI launcher did not select the executable or granted Git prompt access without consent");
       }
+      if (card.getAttribute("aria-pressed") !== "true") throw new Error("Selected harness card was not reflected");
       find("#terminal-label").value = "Fixture harness";
       find("#terminal-start").click();
       await waitFor(() => screen().includes("CLI-HARNESS-READY-" + cli.name), "CLI harness output");

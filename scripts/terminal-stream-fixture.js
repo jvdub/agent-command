@@ -245,16 +245,17 @@
 
     async function select(id, marker) {
       await waitFor(() => !picker.disabled, "selection available");
-      picker.value = String(id);
-      picker.dispatchEvent(new Event("change"));
+      const row = document.querySelector(`.session-row[data-id="${id}"]`);
+      if (!row || row.disabled) throw new Error("Session row is unavailable");
+      row.click();
       await waitFor(() => readRows().includes(marker), "replayed " + marker);
+      await waitFor(() => document.querySelector(`.session-row[data-id="${id}"]`)?.getAttribute("aria-current") === "true", "selected session row");
       if (readRows().split(marker).length !== 2) throw new Error("Duplicate replay for " + marker);
     }
 
     const alpha = await launch("Alpha", "name-alpha-7163");
     const bravo = await launch("Bravo", "name-bravo-8452");
     element("terminal-launcher").click();
-    picker.click();
     await select(alpha.id, "name-alpha-7163");
     if (!element("terminal-launch").hidden) throw new Error("Launcher prevented the first terminal selection");
     await select(bravo.id, "name-bravo-8452");
@@ -333,6 +334,9 @@
     try {
       const status = document.querySelector("#native-status");
       await waitFor(() => status.textContent === "Desktop host ready", "terminal initialization");
+      const harness = element("terminal-harness");
+      harness.value = "";
+      harness.dispatchEvent(new Event("change"));
       const windows = element("terminal-program").value === "powershell.exe";
       await verifyDesktopControls(windows);
       element("terminal-launcher").click();

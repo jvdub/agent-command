@@ -1,7 +1,7 @@
 use super::process_scope::ProcessScope;
 use portable_pty::{CommandBuilder, PtySize};
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 pub type Input = Arc<Mutex<Box<dyn Write + Send>>>;
@@ -28,7 +28,24 @@ impl Pty {
         directory: &Path,
         size: PtySize,
     ) -> Result<(Self, Output), Box<dyn std::error::Error + Send + Sync>> {
+        #[cfg(windows)]
+        let replacement = if program.eq_ignore_ascii_case("codex")
+            || program.eq_ignore_ascii_case("codex.exe")
+            || (is_desktop_codex(program) && !Path::new(program).is_file())
+        {
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            find_harness("codex", std::env::split_paths(&path))
+        } else {
+            None
+        };
+        #[cfg(windows)]
+        let program = replacement
+            .as_deref()
+            .and_then(Path::to_str)
+            .unwrap_or(program);
         let mut command = command_builder(program, args)?;
+        command.env("TERM", "xterm-256color");
+        command.env("COLORTERM", "truecolor");
         command.cwd(directory);
         #[cfg(windows)]
         let (master, child, input, output, scope) = {
@@ -112,6 +129,42 @@ impl Drop for Pty {
     }
 }
 
+pub(crate) fn find_harness(name: &str, paths: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
+    #[cfg(windows)]
+    let mut desktop_codex = None;
+    let extensions: &[&str] = if cfg!(windows) {
+        &[".exe", ".cmd", ".bat", ".com"]
+    } else {
+        &[""]
+    };
+    for directory in paths.filter(|directory| directory.is_absolute()) {
+        for extension in extensions {
+            let candidate = directory.join(format!("{name}{extension}"));
+            if let Ok(metadata) = candidate.metadata() {
+                #[cfg(unix)]
+                let executable = {
+                    use std::os::unix::fs::PermissionsExt;
+                    metadata.permissions().mode() & 0o111 != 0
+                };
+                #[cfg(not(unix))]
+                let executable = true;
+                if metadata.is_file() && executable {
+                    #[cfg(windows)]
+                    if name == "codex" && is_desktop_codex(&candidate.to_string_lossy()) {
+                        desktop_codex.get_or_insert(candidate);
+                        continue;
+                    }
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+    #[cfg(windows)]
+    return desktop_codex;
+    #[cfg(not(windows))]
+    None
+}
+
 fn command_builder(program: &str, args: &[String]) -> io::Result<CommandBuilder> {
     #[cfg(windows)]
     if Path::new(program)
@@ -136,6 +189,64 @@ fn command_builder(program: &str, args: &[String]) -> io::Result<CommandBuilder>
         return Ok(command);
     }
     let mut command = CommandBuilder::new(program);
+    // The Codex desktop package ships a CLI binary without the standalone
+    // daemon payload. Interactive sessions can run directly in the PTY.
+    #[cfg(windows)]
+    if is_desktop_codex(program) && !args.iter().any(|arg| arg == "--no-daemon") {
+        command.arg("--no-daemon");
+    }
     command.args(args);
     Ok(command)
+}
+
+#[cfg(windows)]
+pub(crate) fn is_desktop_codex(program: &str) -> bool {
+    let path = Path::new(program);
+    let Some(resources) = path.parent() else {
+        return false;
+    };
+    let Some(app) = resources.parent() else {
+        return false;
+    };
+    let Some(package) = app.parent() else {
+        return false;
+    };
+    let Some(windows_apps) = package.parent() else {
+        return false;
+    };
+    path.file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case("codex.exe"))
+        && resources
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("resources"))
+        && app
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("app"))
+        && package.file_name().is_some_and(|name| {
+            name.to_string_lossy()
+                .to_ascii_lowercase()
+                .starts_with("openai.codex_")
+        })
+        && windows_apps
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("WindowsApps"))
+}
+
+#[cfg(all(windows, test))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundled_codex_uses_direct_mode_without_duplicate_flags() {
+        let packaged =
+            r"C:\Program Files\WindowsApps\OpenAI.Codex_1.0_x64__test\app\resources\codex.exe";
+        let args = vec!["resume".into(), "--last".into()];
+        let command = command_builder(packaged, &args).unwrap();
+        assert_eq!(command.get_argv()[1], "--no-daemon");
+        assert_eq!(command.get_argv()[2], "resume");
+        let explicit = command_builder(packaged, &["--no-daemon".into()]).unwrap();
+        assert_eq!(explicit.get_argv().len(), 2);
+        let standalone = command_builder(r"C:\tools\codex.exe", &args).unwrap();
+        assert_eq!(standalone.get_argv()[1], "resume");
+    }
 }

@@ -6,15 +6,30 @@
     <title>Agentic Command</title>
   </head>
   <body>
-    <main class="terminal-panel">
+    <div class="session-shell">
+      <aside class="session-sidebar" aria-label="Sessions">
+        <div class="session-brand"><span class="app-mark" aria-hidden="true">&gt;_</span><strong>Agentic Command</strong></div>
+        <button id="terminal-launcher" class="new-session-button" type="button" aria-expanded="false" aria-controls="terminal-launch"><span aria-hidden="true">+</span> New session</button>
+        <h2 class="session-list-heading">Sessions</h2>
+        <nav id="session-list" aria-label="Terminal sessions"></nav>
+        <p id="session-list-empty">No sessions yet</p>
+        <select id="terminal-sessions" aria-label="Terminal" disabled hidden></select>
+        <div class="session-sidebar-footer">
+          <label for="desktop-theme">Appearance</label>
+          <select id="desktop-theme" disabled>
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </div>
+      </aside>
+      <main class="terminal-panel session-main">
       <div class="panel-header terminal-header">
-        <h1>Main Agent Terminal</h1>
-        <p id="native-status" class="status-meta" role="status">Connecting…</p>
-        <button id="workspace-pick" type="button">Open folder</button>
-        <button id="workspace-toggle" type="button" aria-controls="workspace-browser" aria-expanded="false" hidden>Files</button>
-        <button id="terminal-launcher" type="button" aria-expanded="false" aria-controls="terminal-launch">New session</button>
+        <div class="terminal-heading"><h1 id="selected-session-title">Terminal</h1><p id="native-status" class="status-meta" role="status">Connecting…</p></div>
+        <button id="workspace-pick" class="secondary" type="button">Open folder</button>
+        <button id="workspace-toggle" class="secondary" type="button" aria-controls="workspace-browser" aria-expanded="false" hidden>Files</button>
         <details id="desktop-menu">
-          <summary>Terminal menu</summary>
+          <summary aria-label="Terminal menu" title="Terminal menu">⋯</summary>
           <div class="desktop-menu-actions">
             <button type="button" data-desktop-action="openLauncher">New session</button>
             <button type="button" data-desktop-action="copyTerminal">Copy selection</button>
@@ -22,32 +37,25 @@
             <button type="button" data-desktop-action="findTerminal">Find</button>
           </div>
         </details>
-        <label for="desktop-theme">Theme</label>
-        <select id="desktop-theme" disabled>
-          <option value="system">System</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </select>
       </div>
       <form id="terminal-launch" aria-label="Launch terminal" hidden>
-        <label>Session name <input id="terminal-label" /></label>
-        <label>CLI harness
-            <select id="terminal-harness">
-              <option value="">Custom command or shell</option>
-            </select>
-          </label>
-          <label>Program <input id="terminal-program" required /></label>
-        <label>Arguments (JSON array) <input id="terminal-args" value="[]" required /></label>
-        <label>Working directory <input id="terminal-directory" required /></label>
-        <label><input type="checkbox" id="terminal-agent" /> Allow Git playbooks to send prompts to this agent</label>
-        <button id="terminal-start" type="submit" disabled>Start</button>
+        <div class="launcher-header"><h2>New session</h2><button id="terminal-launch-close" class="secondary" type="button" aria-label="Close launcher">×</button></div>
+        <fieldset class="provider-field"><legend>Choose a harness</legend><div id="harness-cards" class="harness-cards"></div><select id="terminal-harness" aria-label="CLI harness" hidden><option value="">Custom command or shell</option></select></fieldset>
+        <label>Session name <input id="terminal-label" placeholder="Optional" autocomplete="off" /></label>
+        <label>Working directory <span class="launcher-path"><input id="terminal-directory" required autocomplete="off" /><button id="terminal-browse" class="secondary" type="button">Browse…</button></span></label>
+        <details id="terminal-advanced"><summary>Advanced options</summary>
+          <label>Executable <input id="terminal-program" required autocomplete="off" /></label>
+          <label>Arguments <input id="terminal-args" placeholder='Optional, e.g. resume --last' autocomplete="off" /></label>
+          <label class="launcher-checkbox"><input type="checkbox" id="terminal-agent" /> Allow Git playbooks to send prompts to this agent</label>
+        </details>
+        <p id="terminal-launch-error" role="alert" hidden></p>
+        <button id="terminal-start" type="submit" disabled>Start session</button>
       </form>
       <div id="terminal-controls">
-        <label>Terminal <select id="terminal-sessions" disabled></select></label>
-        <button id="terminal-manual" type="button" disabled>New manual terminal</button>
-        <button id="terminal-stop" type="button" disabled>Stop</button>
-        <button id="terminal-restart" type="button" disabled>Restart</button>
-        <button id="terminal-close" type="button" disabled>Close</button>
+        <button id="terminal-manual" class="secondary" type="button" disabled>+ Shell</button>
+        <button id="terminal-stop" class="secondary" type="button" disabled>Stop</button>
+        <button id="terminal-restart" class="secondary" type="button" disabled>Restart</button>
+        <button id="terminal-close" class="secondary" type="button" disabled>Close</button>
       </div>
       <form id="terminal-find" aria-label="Find in terminal" hidden>
         <label>Find <input id="terminal-query" type="search" /></label>
@@ -75,10 +83,11 @@
           </details>
           <div id="workspace-tree"></div>
         </aside>
-        <div id="terminal" aria-label="Main Agent Terminal"></div>
+        <div class="terminal-stage"><div id="terminal" aria-label="Main Agent Terminal"></div><div id="terminal-empty" class="terminal-empty"><h2>Start a session</h2><p>Choose an AI harness or open a shell to begin.</p><button id="terminal-empty-launch" type="button">New session</button></div></div>
         <section id="workspace-editor" aria-label="File editor" hidden></section>
       </div>
-    </main>
+      </main>
+    </div>
     <div id="git-playbook-overlay" class="git-playbook-overlay hidden">
       <section
         class="git-playbook-composer"

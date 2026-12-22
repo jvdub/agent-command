@@ -42,6 +42,7 @@ export const nativeDesktop = {
 
 export const nativeTerminal = {
   defaults: () => unwrap(commands.terminalDefaults()),
+  pickDirectory: () => unwrap(commands.terminalPickDirectory()),
   start: (request: LaunchRequest, label: string | null) => unwrap(commands.terminalStart(request, label)),
   openManual: (ownerId: number, cols: number, rows: number) => unwrap(commands.terminalOpenManual(ownerId, cols, rows)),
   restart: (id: number, cols: number, rows: number) => unwrap(commands.terminalRestart(id, cols, rows)),

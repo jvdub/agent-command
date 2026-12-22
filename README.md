@@ -28,7 +28,7 @@ Build the supported installer on its native host with `npm run build -- --bundle
 
 ## Interactive harnesses
 
-Install Codex, Claude Code or OpenCode separately and make the executable available on your desktop PATH. Open the launcher to select a harness, set its working directory and supply optional command arguments. Multiple sessions and manual terminals run independently. Select a workspace to browse and edit files in Monaco or inspect Git status. Enable **Allow Git playbooks to send prompts to this agent** at launch to use the user-reviewed Git prompt composer when the running agent and selected folder match.
+Install Codex, Claude Code or OpenCode and make the executable available on your desktop PATH. Select **New session**, choose an available harness or a custom shell, and browse to a working directory. Use **Advanced options** for the executable, optional quoted command arguments and Git prompt access. Switch sessions in the sidebar and use **+ Shell** to open a manual terminal alongside a running session. Agentic Command advertises an xterm-compatible terminal and uses direct mode automatically for the Windows Codex desktop-bundled CLI. Select a workspace to browse and edit files in Monaco or inspect Git status. Enable **Allow Git playbooks to send prompts to this agent** at launch to use the user-reviewed Git prompt composer when the running agent and selected folder match.
 
 See [architecture](docs/architecture.md), [privacy](PRIVACY.md), and the [release checklist](docs/release-checklist.md).
 

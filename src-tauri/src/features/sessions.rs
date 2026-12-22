@@ -1027,6 +1027,32 @@ mod tests {
     }
 
     #[test]
+    fn pty_advertises_color_capable_terminal() {
+        let session = Session::default();
+        let (program, args): (&str, &[&str]) = if cfg!(windows) {
+            (
+                "powershell.exe",
+                &[
+                    "-NoProfile",
+                    "-Command",
+                    "[Console]::WriteLine($env:TERM + '|' + $env:COLORTERM)",
+                ],
+            )
+        } else {
+            (
+                "/bin/sh",
+                &["-c", "printf '%s|%s\\n' \"$TERM\" \"$COLORTERM\""],
+            )
+        };
+        session
+            .start(request(program, args, &std::env::temp_dir()))
+            .unwrap();
+        let (output, exit) = poll_until_exit(&session);
+        assert_eq!(exit, 0);
+        assert!(output.contains("xterm-256color|truecolor"), "{output:?}");
+    }
+
+    #[test]
     fn stale_operations_do_not_touch_the_replacement_session() {
         let session = Session::default();
         let (program, args): (&str, &[&str]) = if cfg!(windows) {
