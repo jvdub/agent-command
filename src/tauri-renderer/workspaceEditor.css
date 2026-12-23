@@ -4,6 +4,20 @@
   grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
   min-width: 0;
+  background: var(--panel-solid);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+/* At narrower widths, keep the terminal mounted at its normal dimensions behind
+   the editor. Switching back to the terminal leaves the open document intact. */
+@media (max-width: 1250px) {
+  .workspace-editor:not([hidden]) {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+  }
 }
 
 .workspace-editor-bar {
@@ -12,7 +26,10 @@
   gap: 0.6rem;
   padding: 0.4rem 0.6rem;
   font-size: 0.85rem;
+  border-bottom: 1px solid var(--border);
 }
+
+.workspace-editor-bar button { border-radius: 6px; padding: 6px 10px; font-size: 12px; }
 
 .workspace-editor-bar strong {
   flex: 1;

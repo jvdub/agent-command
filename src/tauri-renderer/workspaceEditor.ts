@@ -40,7 +40,7 @@ function failureMessage(reason: unknown) {
 }
 
 /** Load this module on the first file request so the terminal starts independently. */
-export function mountWorkspaceEditor(host: HTMLElement, actions: FileActions) {
+export function mountWorkspaceEditor(host: HTMLElement, actions: FileActions, onVisibilityChange: (visible: boolean, opened: boolean) => void) {
   host.classList.add("workspace-editor");
   host.hidden = true;
   host.innerHTML = `
@@ -48,7 +48,7 @@ export function mountWorkspaceEditor(host: HTMLElement, actions: FileActions) {
       <strong data-editor-path></strong>
       <span data-editor-message role="status"></span>
       <button type="button" data-editor-save disabled>Save</button>
-      <button type="button" data-editor-close>Close</button>
+      <button type="button" class="secondary" data-editor-close>Close</button>
     </div>
     <div class="workspace-editor-surface"></div>`;
   const title = host.querySelector<HTMLElement>("[data-editor-path]")!;
@@ -68,6 +68,27 @@ export function mountWorkspaceEditor(host: HTMLElement, actions: FileActions) {
   let loading = false;
   let saving = false;
 
+  function show(visible: boolean) {
+    host.hidden = !visible;
+    onVisibilityChange(visible, Boolean(current));
+    if (visible) editor.layout();
+  }
+
+  function toggle() {
+    if (!current || loading || saving) return !host.hidden;
+    show(Boolean(host.hidden));
+    if (!host.hidden) editor.focus();
+    return !host.hidden;
+  }
+
+  function hide() {
+    if (!host.hidden) show(false);
+  }
+
+  new MutationObserver(() => {
+    monaco.editor.setTheme(document.documentElement.dataset.theme === "light" ? "vs" : "vs-dark");
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
   function dirty() {
     return !!current && current.savedVersion !== current.model.getAlternativeVersionId();
   }
@@ -86,7 +107,7 @@ export function mountWorkspaceEditor(host: HTMLElement, actions: FileActions) {
     editor.setModel(null);
     current?.model.dispose();
     current = undefined;
-    host.hidden = true;
+    show(false);
     return true;
   }
 
@@ -112,11 +133,11 @@ export function mountWorkspaceEditor(host: HTMLElement, actions: FileActions) {
   }
 
   async function open(id: number, relative: string, line = 1, column = 1) {
-    if (saving || loading) return;
+    if (saving || loading) return false;
     if (current?.id !== id || current.relative !== relative) {
-      if (!canClose()) return;
+      if (!canClose()) return false;
       loading = true;
-      host.hidden = false;
+      show(true);
       editor.updateOptions({ readOnly: true });
       update();
       try {
@@ -132,22 +153,24 @@ export function mountWorkspaceEditor(host: HTMLElement, actions: FileActions) {
         loading = false;
         update();
         message.textContent = "Open failed. " + failureMessage(reason);
-        return;
+        return false;
       } finally {
         loading = false;
         editor.updateOptions({ readOnly: false });
       }
       update();
     }
+    show(true);
     const position = current.model.validatePosition({ lineNumber: line, column });
     editor.setPosition(position);
     editor.revealPositionInCenterIfOutsideViewport(position);
     editor.focus();
+    return true;
   }
 
   editor.onDidChangeModelContent(update);
   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void save());
   saveButton.addEventListener("click", () => void save());
   host.querySelector("[data-editor-close]")!.addEventListener("click", close);
-  return { open, close, dirty };
+  return { open, close, dirty, toggle, hide };
 }

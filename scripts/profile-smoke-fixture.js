@@ -87,13 +87,17 @@
       label: "Private diagnostic label",
     }).then(() => null, (error) => error);
     if (failure?.code !== "launchFailed") throw new Error("Expected a structured launch failure");
-    const alpha = await create("Profile alpha");
     const windows = find("#terminal-program").value === "powershell.exe";
+    const separator = windows ? "\\" : "/";
+    const alpha = await create("Profile alpha", directory + separator + "Explorer alpha");
+    await waitFor(() => find("#workspace-name").textContent === "Explorer alpha" && find("#workspace-tree").textContent.includes("alpha.txt"), "automatic first workspace");
     await waitFor(() => screen().includes("profile-input-ready"), "profile input readiness");
     const input = windows ? "profile-fixture\r" : "profile-fixture\n";
     await invoke("terminal_input", { sessionId: alpha.processId, input });
     await waitFor(() => screen().includes(marker), "private terminal output");
-    const beta = await create("Profile beta");
+    const beta = await create("Profile beta", directory + separator + "Explorer beta");
+    await waitFor(() => find("#workspace-name").textContent === "Explorer beta" && find("#workspace-tree").textContent.includes("beta.txt"), "automatic second workspace");
+    if (find("#workspace-tree").textContent.includes("alpha.txt")) throw new Error("Workspace selection leaked across sessions");
     await waitFor(() => screen().includes("profile-input-ready"), "second session readiness");
     const simultaneous = await invoke("terminal_list");
     if (simultaneous.filter((record) => record.isRunning).length !== 2 || screen().includes(marker)) {
@@ -107,6 +111,29 @@
       "persistent selection");
     await waitFor(() => screen().includes(marker) && find("#native-status").textContent === "Running",
       "resumed first terminal replay");
+    await waitFor(() => find("#workspace-name").textContent === "Explorer alpha" && find("#workspace-tree").textContent.includes("alpha.txt"), "automatic workspace on switch");
+    const file = find('#workspace-tree .tree-file');
+    file.click();
+    await waitFor(() => find("#workspace-editor .view-lines")?.textContent.replace(/\u00a0/g, " ").includes("alpha file"), "file viewer content");
+    await waitFor(() => file.getAttribute("aria-current") === "true", "selected file row");
+    const editor = find("#workspace-editor");
+    editor.querySelector("textarea").focus();
+    document.execCommand("insertText", false, "draft ");
+    await waitFor(() => editor.querySelector("[data-editor-message]").textContent === "Unsaved changes", "unsaved file");
+    find("#workspace-editor-toggle").click();
+    if (!editor.hidden) throw new Error("Editor toggle did not return to terminal");
+    find("#workspace-editor-toggle").click();
+    if (editor.hidden || editor.querySelector("[data-editor-message]").textContent !== "Unsaved changes") throw new Error("Editor toggle lost the draft");
+    const confirm = window.confirm;
+    let prompted = false;
+    window.confirm = () => { prompted = true; return false; };
+    try {
+      find(`.session-row[data-id="${beta.id}"]`).click();
+      if (!prompted || picker.value !== String(alpha.id) || editor.hidden) throw new Error("Cancelled workspace change lost the active file or session");
+    } finally { window.confirm = confirm; }
+    editor.querySelector("[data-editor-save]").click();
+    await waitFor(() => editor.querySelector("[data-editor-message]").textContent === "Saved", "save preserved draft");
+    editor.querySelector("[data-editor-close]").click();
     const theme = find("#desktop-theme");
     theme.value = "dark";
     theme.dispatchEvent(new Event("change", { bubbles: true }));
@@ -126,6 +153,7 @@
     }
     await waitFor(() => find("#terminal-sessions").value === String(alpha.id)
       && find("#native-status").textContent === "Stopped", "selected stopped session");
+    await waitFor(() => find("#workspace-name").textContent === "Explorer alpha" && find("#workspace-tree").textContent.includes("alpha.txt"), "restored session workspace");
     if (find("#desktop-theme").value !== "dark" || document.documentElement.dataset.theme !== "dark") {
       throw new Error("Restored theme did not reach the renderer");
     }

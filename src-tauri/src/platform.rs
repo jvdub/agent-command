@@ -239,7 +239,7 @@ pub fn terminal_defaults(app: tauri::AppHandle) -> Result<TerminalDefaults, Stri
     #[cfg(feature = "native-smoke")]
     let directory = {
         let profile = app.state::<Profile>();
-        if profile.streaming_smoke {
+        if profile.streaming_smoke || profile.profile_smoke {
             profile.smoke_directory.clone().unwrap_or(directory)
         } else {
             directory

@@ -19,6 +19,11 @@ const windows = process.platform === "win32";
 
 async function createHarnessFixtures() {
   await mkdir(harnessDirectory);
+  for (const name of ["alpha", "beta"]) {
+    const directory = join(profile, "Explorer " + name);
+    await mkdir(directory);
+    await writeFile(join(directory, name + ".txt"), name + " file");
+  }
   for (const name of ["codex", "claude", "opencode"]) {
     const executable = join(harnessDirectory, name + (windows ? ".cmd" : ""));
     const source = windows ? "@echo CLI-HARNESS-READY-%~n0\r\n@pause\r\n"

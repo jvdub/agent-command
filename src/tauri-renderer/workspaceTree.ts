@@ -3,7 +3,22 @@ interface TreeActions {
     entries: Array<{ name: string; directory: boolean }>;
     truncated: boolean;
   }>;
-  openFile?: (relative: string) => void;
+  openFile?: (relative: string) => Promise<boolean>;
+}
+
+function fileIcon(name: string, directory: boolean) {
+  const icon = document.createElement("span");
+  icon.setAttribute("aria-hidden", "true");
+  const extension = name.split(".").pop()?.toLowerCase();
+  const kinds: Record<string, string> = {
+    ts: "TS", tsx: "TS", js: "JS", jsx: "JS", mjs: "JS", cjs: "JS",
+    json: "{}", jsonc: "{}", md: "M", markdown: "M", rs: "RS", py: "PY",
+  };
+  icon.className = directory ? "tree-icon folder-icon" : "tree-icon file-icon";
+  if (!directory && extension && kinds[extension]) {
+    icon.dataset.kind = kinds[extension];
+  }
+  return icon;
 }
 
 function message(text: string) {
@@ -34,7 +49,12 @@ export function mountWorkspaceTree(host: HTMLElement, name: string, actions: Tre
         if (entry.directory) {
           const details = document.createElement("details");
           const summary = document.createElement("summary");
-          summary.textContent = entry.name;
+          summary.className = "tree-row tree-folder";
+          summary.title = entry.name;
+          const label = document.createElement("span");
+          label.className = "tree-label";
+          label.textContent = entry.name;
+          summary.append(fileIcon(entry.name, true), label);
           const children = document.createElement("ul");
           details.append(summary, children);
           details.addEventListener("toggle", () => {
@@ -44,8 +64,17 @@ export function mountWorkspaceTree(host: HTMLElement, name: string, actions: Tre
         } else if (actions.openFile) {
           const file = document.createElement("button");
           file.type = "button";
-          file.textContent = entry.name;
-          file.addEventListener("click", () => actions.openFile?.(relative));
+          file.className = "tree-row tree-file";
+          file.title = entry.name;
+          const label = document.createElement("span");
+          label.className = "tree-label";
+          label.textContent = entry.name;
+          file.append(fileIcon(entry.name, false), label);
+          file.addEventListener("click", async () => {
+            if (!await actions.openFile?.(relative) || !host.contains(file)) return;
+            root.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
+            file.setAttribute("aria-current", "true");
+          });
           item.append(file);
         } else {
           item.textContent = entry.name;

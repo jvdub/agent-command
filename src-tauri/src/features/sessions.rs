@@ -113,6 +113,7 @@ pub struct SessionSummary {
     pub(crate) session_key: String,
     pub(crate) process_id: Option<u32>,
     pub(crate) label: String,
+    pub(crate) directory: String,
     owner_id: Option<u32>,
     pub(crate) is_running: bool,
     exit_code: Option<u32>,
@@ -139,6 +140,7 @@ impl Record {
             session_key: URL_SAFE_NO_PAD.encode(self.key),
             process_id: self.running.as_ref().map(|running| running.id),
             label: self.label.clone(),
+            directory: self.launch.directory.clone(),
             owner_id: self.owner_id,
             is_running: self.running.as_ref().is_some_and(Running::is_running),
             exit_code: self
@@ -774,6 +776,16 @@ impl Session {
                             .as_ref()
                             .is_some_and(|running| running.id == process && running.is_running())
                 })
+                .map(|record| record.launch.directory.clone()))
+        })
+        .ok()
+        .flatten()
+    }
+
+    pub(crate) fn session_directory(&self, id: u32) -> Option<String> {
+        self.access(|records| {
+            Ok(records
+                .get(&id)
                 .map(|record| record.launch.directory.clone()))
         })
         .ok()

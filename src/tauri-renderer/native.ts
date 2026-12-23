@@ -25,6 +25,7 @@ export const nativeWorkspace = {
   },
   resolveLink: (id: number, target: string) => unwrap(commands.editorResolveLink(id, target)),
   pick: () => unwrap(commands.workspacePick()),
+  forSession: (sessionId: number) => unwrap(commands.workspaceForSession(sessionId)),
   list: (id: number, relative: string) => unwrap(commands.workspaceList(id, relative)),
 };
 

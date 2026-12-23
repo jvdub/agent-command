@@ -85,6 +85,14 @@ export function mountGitDrawer(
   }
 
   return {
+    clear() {
+      workspace = undefined;
+      scan++;
+      controller.clearSession();
+      void resolveTarget();
+      meta.textContent = "";
+      list.replaceChildren();
+    },
     refresh(id: number) {
       if (workspace !== id) controller.clearSession();
       workspace = id;

@@ -109,6 +109,27 @@ pub async fn workspace_pick(
 }
 
 #[tauri::command]
+pub async fn workspace_for_session(
+    window: WebviewWindow,
+    session_id: u32,
+) -> Result<SelectedWorkspace, WorkspaceError> {
+    if window.label() != "main" {
+        return Err(WorkspaceError::Unavailable);
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let directory = window
+            .state::<Session>()
+            .session_directory(session_id)
+            .ok_or(WorkspaceError::SelectionExpired)?;
+        window
+            .state::<Workspace>()
+            .select(std::path::Path::new(&directory))
+    })
+    .await
+    .map_err(|_| WorkspaceError::Unavailable)?
+}
+
+#[tauri::command]
 pub async fn workspace_list(
     window: WebviewWindow,
     id: u32,

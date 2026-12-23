@@ -28,6 +28,7 @@
         <div class="terminal-heading"><h1 id="selected-session-title">Terminal</h1><p id="native-status" class="status-meta" role="status">Connecting…</p></div>
         <button id="workspace-pick" class="secondary" type="button">Open folder</button>
         <button id="workspace-toggle" class="secondary" type="button" aria-controls="workspace-browser" aria-expanded="false" hidden>Files</button>
+        <button id="workspace-editor-toggle" class="secondary" type="button" aria-controls="workspace-editor" aria-expanded="false" hidden>Editor</button>
         <details id="desktop-menu">
           <summary aria-label="Terminal menu" title="Terminal menu">⋯</summary>
           <div class="desktop-menu-actions">
@@ -66,10 +67,12 @@
       <p id="workspace-error" class="status-meta" role="alert" hidden></p>
       <div class="workspace-layout">
         <aside id="workspace-browser" aria-labelledby="workspace-name" hidden>
-          <div class="workspace-heading">
-            <strong id="workspace-name"></strong>
-            <button type="button" id="workspace-refresh">Refresh</button>
+          <div class="explorer-header">
+            <h2>Explorer</h2>
+            <button type="button" id="workspace-refresh" title="Refresh files" aria-label="Refresh files">↻</button>
           </div>
+          <div class="explorer-root"><span class="tree-icon folder-icon" aria-hidden="true"></span><strong id="workspace-name"></strong></div>
+          <div id="workspace-tree"></div>
           <details id="modified-files" open>
             <summary>Modified Files</summary>
             <div class="workspace-heading">
@@ -81,10 +84,11 @@
             </div>
             <div id="modified-files-list"></div>
           </details>
-          <div id="workspace-tree"></div>
         </aside>
-        <div class="terminal-stage"><div id="terminal" aria-label="Main Agent Terminal"></div><div id="terminal-empty" class="terminal-empty"><h2>Start a session</h2><p>Choose an AI harness or open a shell to begin.</p><button id="terminal-empty-launch" type="button">New session</button></div></div>
-        <section id="workspace-editor" aria-label="File editor" hidden></section>
+        <div class="workspace-content">
+          <div class="terminal-stage"><div id="terminal" aria-label="Main Agent Terminal"></div><div id="terminal-empty" class="terminal-empty"><h2>Start a session</h2><p>Choose an AI harness or open a shell to begin.</p><button id="terminal-empty-launch" type="button">New session</button></div></div>
+          <section id="workspace-editor" aria-label="File editor" hidden></section>
+        </div>
       </div>
       </main>
     </div>

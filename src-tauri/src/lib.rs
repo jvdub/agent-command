@@ -52,6 +52,7 @@ fn ipc() -> tauri_specta::Builder<tauri::Wry> {
         .commands(tauri_specta::collect_commands![
             platform::health,
             platform::workspace::workspace_pick,
+            platform::workspace::workspace_for_session,
             platform::workspace::workspace_list,
             platform::workspace::git_changes,
             platform::workspace::git_target,

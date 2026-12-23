@@ -8,6 +8,7 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 export const commands = {
 	health: (diagnostic: string | null, options?: InvokeOptions) => typedError<Health, string>(__TAURI_INVOKE("health", { diagnostic }, options)),
 	workspacePick: (options?: InvokeOptions) => typedError<SelectedWorkspace | null, WorkspaceError>(__TAURI_INVOKE("workspace_pick", undefined, options)),
+	workspaceForSession: (sessionId: number, options?: InvokeOptions) => typedError<SelectedWorkspace, WorkspaceError>(__TAURI_INVOKE("workspace_for_session", { sessionId }, options)),
 	workspaceList: (id: number, relative: string, options?: InvokeOptions) => typedError<DirectoryListing, WorkspaceError>(__TAURI_INVOKE("workspace_list", { id, relative }, options)),
 	gitChanges: (id: number, options?: InvokeOptions) => typedError<WorkspaceChanges, WorkspaceError>(__TAURI_INVOKE("git_changes", { id }, options)),
 	gitTarget: (id: number, process: number, options?: InvokeOptions) => typedError<string | null, WorkspaceError>(__TAURI_INVOKE("git_target", { id, process }, options)),
@@ -147,6 +148,7 @@ export type SessionSummary_Deserialize = {
 	sessionKey: string,
 	processId?: number | null,
 	label: string,
+	directory: string,
 	ownerId?: number | null,
 	isRunning: boolean,
 	exitCode?: number | null,
@@ -157,6 +159,7 @@ export type SessionSummary_Serialize = {
 	sessionKey: string,
 	processId: number | null,
 	label: string,
+	directory: string,
 	ownerId: number | null,
 	isRunning: boolean,
 	exitCode: number | null,

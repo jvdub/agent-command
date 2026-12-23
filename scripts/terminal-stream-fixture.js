@@ -64,8 +64,9 @@
   async function verifyWorkspace(windows) {
     const browser = element("workspace-browser");
     const tree = element("workspace-tree");
+    await waitFor(() => !element("workspace-pick").disabled, "session workspace ready");
     element("workspace-pick").click();
-    await waitFor(() => tree.querySelector("summary"), "workspace directory");
+    await waitFor(() => element("workspace-name").textContent === "Workspace fixture" && tree.querySelector("summary")?.textContent === "src", "picked workspace directory");
     if (browser.hidden || element("workspace-name").textContent !== "Workspace fixture" ||
         tree.querySelector("summary").textContent !== "src" || tree.textContent.includes("node_modules")) {
       throw new Error("Workspace tree did not show the selected and filtered root");

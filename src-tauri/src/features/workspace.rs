@@ -47,8 +47,11 @@ pub enum WorkspaceError {
 }
 
 impl Workspace {
-    /// Called only with a path returned by the native folder picker.
+    /// Called with a path selected in the native picker or a saved session's launch directory.
     pub fn select(&self, folder: &Path) -> Result<SelectedWorkspace, WorkspaceError> {
+        if !folder.is_absolute() {
+            return Err(WorkspaceError::InvalidPath);
+        }
         let path = fs::canonicalize(folder).map_err(|_| WorkspaceError::Unavailable)?;
         if !path.is_dir() {
             return Err(WorkspaceError::NotDirectory);
@@ -190,6 +193,10 @@ mod tests {
         let root = tempdir().unwrap();
         let outside = tempdir().unwrap();
         let workspace = Workspace::default();
+        assert_eq!(
+            workspace.select(Path::new(".")).unwrap_err(),
+            WorkspaceError::InvalidPath
+        );
         let id = workspace.select(root.path()).unwrap().id;
         for path in ["..", "src/../docs", outside.path().to_str().unwrap()] {
             assert_eq!(

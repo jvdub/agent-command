@@ -249,6 +249,7 @@ function selectRecord(record: SessionSummary | undefined, focus = false) {
   active = false;
   selectedId = record?.id ?? null;
   sessionId = record?.processId ?? null;
+  workspace.followSession(record?.id ?? null, record?.directory ?? null);
   cursor = "0";
   decoder = new TextDecoder();
   mountTerminal();
@@ -272,7 +273,10 @@ function selectRecord(record: SessionSummary | undefined, focus = false) {
       if (generation === current) showError(error);
     });
   if (record?.isRunning) onResize({ cols: terminal.cols, rows: terminal.rows });
-  if (focus && record?.isRunning) terminal.focus();
+  if (focus) {
+    workspace.returnToTerminal();
+    if (record?.isRunning) terminal.focus();
+  }
   if (sessionId !== null) void stream(current);
   else if (record) {
     void nativeProfile.history(record.id).then((history) => {
@@ -343,6 +347,11 @@ async function changeRecords(action: () => Promise<number | null>) {
 }
 
 async function chooseRecord(id: number) {
+  const target = records.find((record) => record.id === id);
+  if (id !== selectedId && !workspace.prepareSessionChange(target?.directory ?? null)) {
+    picker!.value = selectedId === null ? "" : String(selectedId);
+    return;
+  }
   workspace.setSession(null, false);
   const request = ++selectionRequest;
   const previousOwner = records.find((record) => record.id === id)?.ownerId;
@@ -434,6 +443,7 @@ form.addEventListener("submit", (event) => {
     args.focus();
     return;
   }
+  if (!workspace.prepareSessionChange(directory.value)) return;
   void changeRecords(async () => {
     fit.fit();
     const created = await nativeTerminal.start({
@@ -467,12 +477,12 @@ restart.addEventListener("click", () => {
 
 close.addEventListener("click", () => {
   const record = records.find(({ id }) => id === selectedId);
-  if (record) void changeRecords(async () => { await nativeTerminal.close(record.id); return record.ownerId; });
+  if (record && workspace.prepareSessionChange(null)) void changeRecords(async () => { await nativeTerminal.close(record.id); return record.ownerId; });
 });
 
 manual.addEventListener("click", () => {
   const record = records.find(({ id }) => id === selectedId);
-  if (record) void changeRecords(async () =>
+  if (record && workspace.prepareSessionChange(record.directory)) void changeRecords(async () =>
     (await nativeTerminal.openManual(record.ownerId ?? record.id, terminal.cols, terminal.rows)).id);
 });
 
