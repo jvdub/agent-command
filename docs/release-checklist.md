@@ -11,6 +11,11 @@ for tested OS builds, installer hashes, results and remaining checks.
 - Keep pre-1.0 releases in the 0.x line while workflows may still change.
 - Align the version in package.json, src-tauri/Cargo.toml, Tauri configuration,
   release notes and packaged artifacts.
+- After updating the versions and merging to main, create and push a matching
+  tag (for example, `git tag v0.1.0` followed by `git push origin v0.1.0`).
+  The [release workflow](../.github/workflows/release.yml) checks the versions,
+  runs the native host and installed lifecycle matrix, and publishes installers
+  and SHA-256 checksums to GitHub Releases only after the checks pass.
 
 ## Automated gates
 
