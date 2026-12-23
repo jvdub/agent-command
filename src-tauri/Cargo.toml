@@ -1,0 +1,36 @@
+[package]
+name = "agentic-command"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+native-smoke = []
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+base64 = "0.23"
+getrandom = "0.4"
+portable-pty = "0.9.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+specta = { version = "=2.0.0-rc.29", features = ["derive", "function"] }
+specta-typescript = "=0.0.16"
+tauri = { version = "2", features = [] }
+tauri-plugin-clipboard-manager = "2.5.0"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2.7.3"
+tauri-plugin-single-instance = "2.5.5"
+tauri-specta = { version = "=2.0.0-rc.30", features = ["typescript"] }
+tempfile = "3"
+tokio = { version = "1", features = ["sync", "time"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Threading"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+chacha20poly1305 = "0.11"
+libc = "0.2"
+secret-service = { version = "=6.0.0", features = ["crypto-rust"] }
+zeroize = "1"

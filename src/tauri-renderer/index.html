@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Agentic Command</title>
+  </head>
+  <body>
+    <div class="session-shell">
+      <aside class="session-sidebar" aria-label="Sessions">
+        <div class="session-brand"><span class="app-mark" aria-hidden="true">&gt;_</span><strong>Agentic Command</strong></div>
+        <button id="terminal-launcher" class="new-session-button" type="button" aria-expanded="false" aria-controls="terminal-launch"><span aria-hidden="true">+</span> New session</button>
+        <h2 class="session-list-heading">Sessions</h2>
+        <nav id="session-list" aria-label="Terminal sessions"></nav>
+        <p id="session-list-empty">No sessions yet</p>
+        <select id="terminal-sessions" aria-label="Terminal" disabled hidden></select>
+        <div class="session-sidebar-footer">
+          <label for="desktop-theme">Appearance</label>
+          <select id="desktop-theme" disabled>
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </div>
+      </aside>
+      <main class="terminal-panel session-main">
+      <div class="panel-header terminal-header">
+        <div class="terminal-heading"><h1 id="selected-session-title">Terminal</h1><p id="native-status" class="status-meta" role="status">Connecting…</p></div>
+        <details id="desktop-menu">
+          <summary aria-label="Terminal menu" title="Terminal menu">⋯</summary>
+          <div class="desktop-menu-actions">
+            <button type="button" data-desktop-action="openLauncher">New session</button>
+            <button type="button" data-desktop-action="copyTerminal">Copy selection</button>
+            <button type="button" data-desktop-action="pasteTerminal">Paste</button>
+            <button type="button" data-desktop-action="findTerminal">Find</button>
+          </div>
+        </details>
+      </div>
+      <form id="terminal-launch" aria-label="Launch terminal" hidden>
+        <div class="launcher-header"><h2>New session</h2><button id="terminal-launch-close" class="secondary" type="button" aria-label="Close launcher">×</button></div>
+        <fieldset class="provider-field"><legend>Choose a harness</legend><div id="harness-cards" class="harness-cards"></div><select id="terminal-harness" aria-label="CLI harness" hidden><option value="">Custom command or shell</option></select></fieldset>
+        <label>Session name <input id="terminal-label" placeholder="Optional" autocomplete="off" /></label>
+        <label>Working directory <span class="launcher-path"><input id="terminal-directory" required autocomplete="off" /><button id="terminal-browse" class="secondary" type="button">Browse…</button></span></label>
+        <details id="terminal-advanced"><summary>Advanced options</summary>
+          <label>Executable <input id="terminal-program" required autocomplete="off" /></label>
+          <label>Arguments <input id="terminal-args" placeholder='Optional, e.g. resume --last' autocomplete="off" /></label>
+          <label class="launcher-checkbox"><input type="checkbox" id="terminal-agent" /> Allow Git playbooks to send prompts to this agent</label>
+        </details>
+        <p id="terminal-launch-error" role="alert" hidden></p>
+        <button id="terminal-start" type="submit" disabled>Start session</button>
+      </form>
+      <div class="session-tabs" role="tablist" aria-label="Session views">
+        <button id="agent-tab" role="tab" type="button" aria-selected="true" aria-controls="agent-panel">Agent</button>
+        <button id="files-tab" role="tab" type="button" aria-selected="false" aria-controls="files-panel" tabindex="-1">Files</button>
+      </div>
+      <div class="session-views">
+      <section id="agent-panel" class="session-view" role="tabpanel" aria-labelledby="agent-tab">
+      <div id="terminal-controls">
+        <button id="terminal-manual" class="secondary" type="button" disabled>+ Shell</button>
+        <button id="terminal-stop" class="secondary" type="button" disabled>Stop</button>
+        <button id="terminal-restart" class="secondary" type="button" disabled>Restart</button>
+        <button id="terminal-close" class="secondary" type="button" disabled>Close</button>
+      </div>
+      <form id="terminal-find" aria-label="Find in terminal" hidden>
+        <label>Find <input id="terminal-query" type="search" /></label>
+        <button type="submit">Next result</button>
+        <button id="terminal-find-close" type="button">Close find</button>
+      </form>
+      <p id="desktop-result" class="status-meta" role="status"></p>
+      <div class="agent-content"><div class="terminal-stage"><div id="terminal" aria-label="Main Agent Terminal"></div><div id="terminal-empty" class="terminal-empty"><h2>Start a session</h2><p>Choose an AI harness or open a shell to begin.</p><button id="terminal-empty-launch" type="button">New session</button></div></div></div>
+      </section>
+      <section id="files-panel" class="session-view inactive-view" role="tabpanel" aria-labelledby="files-tab" aria-hidden="true" inert>
+      <div class="files-toolbar"><button id="workspace-pick" class="secondary" type="button">Open folder</button></div>
+      <p id="workspace-error" class="status-meta" role="alert" hidden></p>
+      <div class="workspace-layout">
+        <aside id="workspace-browser" aria-labelledby="workspace-name" hidden>
+          <div class="explorer-header">
+            <h2>Explorer</h2>
+            <button type="button" id="workspace-refresh" title="Refresh files" aria-label="Refresh files">↻</button>
+          </div>
+          <div class="explorer-root"><span class="tree-icon folder-icon" aria-hidden="true"></span><strong id="workspace-name"></strong></div>
+          <div id="workspace-tree"></div>
+          <details id="modified-files" open>
+            <summary>Modified Files</summary>
+            <div class="workspace-heading">
+              <span id="modified-files-meta" role="status"></span>
+              <div class="ask-agent-menu-shell">
+                <button id="ask-agent-button" type="button" class="secondary ask-agent-button" aria-haspopup="menu" aria-expanded="false" disabled>Ask Agent</button>
+                <div id="ask-agent-menu" class="ask-agent-menu hidden" role="menu" aria-label="Git playbooks"></div>
+              </div>
+            </div>
+            <div id="modified-files-list"></div>
+          </details>
+        </aside>
+        <div class="workspace-content">
+          <div class="file-empty"><h2>Select a file</h2><p>Open a file from the Explorer to view and edit it.</p></div>
+          <section id="workspace-editor" aria-label="File editor" hidden></section>
+        </div>
+      </div>
+      </section>
+      </div>
+      </main>
+    </div>
+    <div id="git-playbook-overlay" class="git-playbook-overlay hidden">
+      <section
+        class="git-playbook-composer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Review Changes playbook"
+      >
+        <header class="git-playbook-header">
+          <div>
+            <p class="eyebrow">Ask Agent</p>
+            <h2 id="git-playbook-title">Review Changes</h2>
+          </div>
+          <button type="button" id="git-playbook-close" class="secondary">
+            Close
+          </button>
+        </header>
+        <label class="git-playbook-prompt-label" for="git-playbook-prompt">
+          Prompt to send to agent
+        </label>
+        <textarea
+          id="git-playbook-prompt"
+          class="git-playbook-prompt"
+          rows="12"
+          spellcheck="true"
+        ></textarea>
+        <p id="git-playbook-status" class="status-meta" aria-live="polite">
+          Review the prompt and send it only when the agent is ready for input.
+        </p>
+        <div class="git-playbook-actions">
+          <button type="button" id="git-playbook-copy" class="secondary">
+            Copy
+          </button>
+          <button type="button" id="git-playbook-send">Send to Agent</button>
+        </div>
+      </section>
+    </div>
+    <script type="module" src="/main.ts"></script>
+  </body>
+</html>

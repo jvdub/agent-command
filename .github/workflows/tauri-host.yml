@@ -1,0 +1,117 @@
+name: Tauri desktop host
+
+on:
+  pull_request:
+  push:
+    branches: [main, codex/tauri-rewrite]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            format: nsis
+            extension: exe
+          - os: ubuntu-24.04
+            format: deb
+            extension: deb
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev dbus gnome-keyring xvfb xauth
+      - run: npm ci
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - run: npm run check
+      - run: npm test -- --runInBand
+      - run: npm run tauri:build -- --features native-smoke
+      - run: cargo clippy --release --locked --manifest-path src-tauri/Cargo.toml --all-targets --features native-smoke -- -D warnings
+      - run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml --lib
+      - run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml --lib export_ipc_bindings -- --ignored
+      - run: git diff --exit-code -- src/tauri-renderer/generated/bindings.ts
+      - name: Windows native smoke
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          New-Item -ItemType Directory -Path smoke-logs -Force | Out-Null
+          $binary = './src-tauri/target/release/agentic-command.exe'
+          ./scripts/smoke-tauri-host.ps1 -Binary $binary -Stream *>&1 | Tee-Object smoke-logs/host.log
+          ./scripts/smoke-tauri-terminal-exit.ps1 -Binary $binary *>&1 | Tee-Object smoke-logs/terminal-exit.log
+          ./scripts/smoke-tauri-single-instance.ps1 -Binary $binary *>&1 | Tee-Object smoke-logs/single-instance.log
+          node scripts/smoke-tauri-profile.mjs $binary 2>&1 | Tee-Object smoke-logs/profile.log
+          node scripts/smoke-tauri-profile.mjs $binary --unavailable 2>&1 | Tee-Object smoke-logs/profile-unavailable.log
+          ./scripts/smoke-tauri-host.ps1 -Dev *>&1 | Tee-Object smoke-logs/dev.log
+      - name: Ubuntu native smoke
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p smoke-logs
+          binary=./src-tauri/target/release/agentic-command
+          AGENTIC_COMMAND_TERMINAL_STREAM_SMOKE=1 bash scripts/smoke-tauri-host.sh --binary "$binary" 2>&1 | tee smoke-logs/host.log
+          dbus-run-session -- xvfb-run --auto-servernum pwsh -File ./scripts/smoke-tauri-terminal-exit.ps1 -Binary "$binary" 2>&1 | tee smoke-logs/terminal-exit.log
+          dbus-run-session -- xvfb-run --auto-servernum pwsh -File ./scripts/smoke-tauri-single-instance.ps1 -Binary "$binary" 2>&1 | tee smoke-logs/single-instance.log
+          bash scripts/with-tauri-test-keyring.sh cargo test --release --locked --manifest-path src-tauri/Cargo.toml --lib persistence::tests -- --include-ignored 2>&1 | tee smoke-logs/persistence.log
+          bash scripts/with-tauri-test-keyring.sh node scripts/smoke-tauri-profile.mjs "$binary" 2>&1 | tee smoke-logs/profile.log
+          dbus-run-session -- xvfb-run --auto-servernum node scripts/smoke-tauri-profile.mjs "$binary" --unavailable 2>&1 | tee smoke-logs/profile-unavailable.log
+          bash scripts/smoke-tauri-host.sh --dev 2>&1 | tee smoke-logs/dev.log
+      - name: Build release package without smoke features
+        run: npm run tauri:package -- --bundles ${{ matrix.format }}
+      - name: Verify Windows installer content
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $packages = @(Get-ChildItem -LiteralPath src-tauri/target/release/bundle/nsis -Filter '*-setup.exe')
+          if ($packages.Count -ne 1) { throw "Expected exactly one NSIS installer" }
+          $destination = Join-Path $env:RUNNER_TEMP "tauri-nsis-content"
+          $sevenZip = Join-Path $env:ProgramFiles '7-Zip/7z.exe'
+          & $sevenZip x "-o$destination" $packages[0].FullName
+          $binary = @(Get-ChildItem -LiteralPath $destination -Recurse -Filter agentic-command.exe)
+          if ($binary.Count -ne 1) { throw "Expected one packaged executable" }
+          node scripts/verify-tauri-package-payload.mjs nsis src-tauri/target/release/agentic-command.exe $binary[0].FullName
+          ./scripts/smoke-tauri-host.ps1 -Binary $binary[0].FullName *>&1 | Tee-Object smoke-logs/packaged-host.log
+      - name: Verify Ubuntu package content
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          shopt -s nullglob
+          packages=(src-tauri/target/release/bundle/deb/*.deb)
+          [[ ${#packages[@]} == 1 ]]
+          dpkg-deb --info "${packages[0]}"
+          dpkg-deb --extract "${packages[0]}" "$RUNNER_TEMP/tauri-deb-content"
+          node scripts/verify-tauri-package-payload.mjs deb src-tauri/target/release/agentic-command "$RUNNER_TEMP/tauri-deb-content/usr/bin/agentic-command"
+          bash scripts/smoke-tauri-host.sh --binary "$RUNNER_TEMP/tauri-deb-content/usr/bin/agentic-command" 2>&1 | tee smoke-logs/packaged-host.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agentic-command-${{ matrix.os }}-${{ matrix.format }}
+          path: src-tauri/target/release/bundle/${{ matrix.format }}/*.${{ matrix.extension }}
+          if-no-files-found: error
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-smoke-logs-${{ runner.os }}
+          path: smoke-logs/
+          if-no-files-found: ignore
+
+  install:
+    needs: host
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/tauri-install.yml

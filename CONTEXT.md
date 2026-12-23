@@ -1,46 +1,35 @@
 # Agentic Command
 
-Agentic Command coordinates interactive coding sessions and durable, human-directed engineering workflows.
+Agentic Command is a desktop wrapper for interactive command-line AI harnesses, including Codex, Claude Code and OpenCode. It provides multiple isolated terminal sessions, workspace browsing and editing, Git integration, and local profile persistence.
 
 ## Language
 
-**Managed Run**:
-A durable engineering workflow that carries an idea through shaping, specification, ticketing, implementation, verification, and human acceptance. A run may begin from a rough idea or import an artifact from a later phase.
-_Avoid_: Managed Session, execution loop, task runner
+**CLI harness**
 
+A separately installed interactive AI command-line application, launched in a session.
 
-**Run Workspace**:
-The repository-local home for a Managed Run's human-readable artifacts, stored by default under `.agentic/runs/<run-id>/` and excluded from Git locally. Its location and tracking policy may be overridden by the user.
-_Avoid_: Temporary directory, system temp, artifact store
+**Session**
 
-**Approval Gate**:
-A recorded human decision that permits a Managed Run to cross from Shape to Spec, Spec to Tickets, Tickets to autonomous execution, or final review to completion.
-_Avoid_: Checkpoint, automatic approval
+A named terminal configured with an executable, arguments and a working directory. Named sessions persist across application restarts and can be restarted by the user.
 
-**Shape**:
-The interactive phase in which the user and a capable worker resolve consequential decisions and maintain relevant domain documentation.
-_Avoid_: Intake, requirements gathering, planning
+**Manual terminal**
 
-**Spec**:
-The phase and revisioned Markdown artifact that define the approved problem, behavior, boundaries, implementation decisions, and observable test seams.
-_Avoid_: Plan, prompt
+An auxiliary shell associated with a named running session. It shares the owner's launch directory and its lifetime is bounded by the owner's process.
 
-**Tickets**:
-The phase and approved dependency graph of independently verifiable tracer-bullet slices derived from a Spec.
-_Avoid_: Task list, implementation plan
+**Workspace**
 
-**Implement**:
-The autonomous phase that executes approved Tickets sequentially in a Run Worktree, independently verifies each change set, and commits each passing Ticket.
-_Avoid_: Coding, execution loop
+A folder selected by the user for browsing, editing and inspecting repository changes. Native access is scoped to the current folder selection.
 
-**Accept**:
-The final human gate that follows successful mission-wide integration verification and authorizes local integration into the selected target branch.
-_Avoid_: Complete, publish
+**Git playbook**
 
-**Run Worktree**:
-The isolated Git worktree and branch shared sequentially by all Tickets in one Managed Run. Each Ticket begins at the previous verified commit.
-_Avoid_: Task worktree, user checkout
+A user-reviewed prompt sent to a running agent with permission to receive Git prompts from Agentic Command. The user selects the playbook and edits or confirms the prompt.
 
-**Ticket Commit**:
-A local commit created by Agentic Command from the unchanged, independently verified change set for one Ticket.
-_Avoid_: Worker commit, checkpoint commit
+**Profile**
+
+The local Tauri application data containing preferences, named session metadata, protected terminal history and diagnostic logs.
+
+**Terminal replay**
+
+The native service's bounded output history, used to reconcile the terminal view when switching sessions or reconnecting to a process.
+
+Work Graph and Managed Runs are retired from this application at M5.3. Their original product specifications and implementation history remain available in Git for a future project.
