@@ -47,6 +47,21 @@
 .terminal-heading h1 { font-size: 19px; line-height: 1.2; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .terminal-heading .status-meta { margin: 3px 0 0; font-size: 12px; }
 .session-main .terminal-header button, #terminal-controls button, #terminal-find button { border-radius: 7px; padding: 7px 11px; font-size: 12px; font-weight: 550; }
+.session-tabs { display: flex; gap: 22px; padding: 0 18px; border-bottom: 1px solid var(--border); }
+.session-tabs [role="tab"] { position: relative; padding: 11px 3px 10px; background: transparent; border-radius: 0; color: var(--muted); font-size: 13px; font-weight: 600; box-shadow: none; }
+.session-tabs [role="tab"]:hover { color: var(--text); box-shadow: none; }
+.session-tabs [role="tab"][aria-selected="true"] { color: var(--text); box-shadow: inset 0 -2px var(--accent); }
+.session-views { display: grid; flex: 1; min-height: 0; min-width: 0; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.session-view { grid-area: 1 / 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; background: var(--panel-solid); }
+.inactive-view { visibility: hidden; pointer-events: none; }
+.agent-content { display: flex; flex: 1; min-height: 0; min-width: 0; padding: 10px 14px 14px; }
+.files-toolbar { display: flex; padding: 7px 18px; }
+.files-toolbar button { border-radius: 7px; padding: 7px 11px; font-size: 12px; }
+.file-empty { display: flex; flex: 1; flex-direction: column; justify-content: center; align-items: center; gap: 6px; min-width: 0; color: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 20px; text-align: center; }
+.file-empty h2 { margin: 0; color: var(--text); font-size: 19px; }
+.file-empty p { margin: 0; font-size: 13px; }
+.workspace-content:has(#workspace-editor:not([hidden])) .file-empty { display: none; }
+.session-main:has(#files-tab[aria-selected="true"]) #desktop-menu { visibility: hidden; }
 .terminal-stage { display: flex; position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--terminal-surface); border: 1px solid var(--border-strong); border-radius: 8px; }
 .terminal-stage:focus-within { border-color: var(--accent); }
 #terminal .xterm-viewport { background-color: var(--terminal-surface); border-radius: 0; }

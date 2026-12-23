@@ -35,6 +35,7 @@
     element("terminal-start").click();
     const ask = element("ask-agent-button");
     await waitFor(() => readRows().includes("fixture-ready") && !ask.disabled, "Git agent");
+    element("files-tab").click();
     const prompt = element("git-playbook-prompt");
     const send = element("git-playbook-send");
     const choose = item => { ask.click(); item.click(); };
@@ -65,6 +66,7 @@
     const browser = element("workspace-browser");
     const tree = element("workspace-tree");
     await waitFor(() => !element("workspace-pick").disabled, "session workspace ready");
+    element("files-tab").click();
     element("workspace-pick").click();
     await waitFor(() => element("workspace-name").textContent === "Workspace fixture" && tree.querySelector("summary")?.textContent === "src", "picked workspace directory");
     if (browser.hidden || element("workspace-name").textContent !== "Workspace fixture" ||
@@ -108,8 +110,8 @@
     closeEditor();
     element("workspace-refresh").click();
     await waitFor(() => tree.querySelector("summary") && !tree.textContent.includes("hello.txt"), "workspace reload");
-    element("workspace-toggle").click();
-    if (!browser.hidden) throw new Error("Workspace toggle did not hide the tree");
+    element("agent-tab").click();
+    if (!element("files-panel").inert || element("agent-panel").inert) throw new Error("Agent tab did not hide the Files surface");
   }
 
   async function verifyDesktopControls(windows) {
@@ -370,7 +372,6 @@
       }
       await verifySessions(windows);
       await verifyWorkspace(windows);
-      element("workspace-toggle").click();
       await verifyPlaybooks(windows);
       await report("terminal-stream-ready");
     } catch (error) {

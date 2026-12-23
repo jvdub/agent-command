@@ -1,5 +1,5 @@
 .workspace-editor:not([hidden]) {
-  flex: 1.5;
+  flex: 1;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
@@ -8,16 +8,6 @@
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   overflow: hidden;
-}
-
-/* At narrower widths, keep the terminal mounted at its normal dimensions behind
-   the editor. Switching back to the terminal leaves the open document intact. */
-@media (max-width: 1250px) {
-  .workspace-editor:not([hidden]) {
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-  }
 }
 
 .workspace-editor-bar {

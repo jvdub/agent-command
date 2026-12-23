@@ -8,12 +8,12 @@ import { mountGitDrawer } from "./gitDrawer";
 
 export function createWorkspaceBrowser(focusTerminal: () => void) {
   const drawer = mountGitDrawer(openFile, () => {
-    editor?.hide();
+    selectTab("agent");
     focusTerminal();
   });
   const pick = document.querySelector<HTMLButtonElement>("#workspace-pick")!;
-  const toggle = document.querySelector<HTMLButtonElement>("#workspace-toggle")!;
-  const editorToggle = document.querySelector<HTMLButtonElement>("#workspace-editor-toggle")!;
+  const tabs = [document.querySelector<HTMLButtonElement>("#agent-tab")!, document.querySelector<HTMLButtonElement>("#files-tab")!];
+  const panels = [document.querySelector<HTMLElement>("#agent-panel")!, document.querySelector<HTMLElement>("#files-panel")!];
   const browser = document.querySelector<HTMLElement>("#workspace-browser")!;
   const title = document.querySelector<HTMLElement>("#workspace-name")!;
   const tree = document.querySelector<HTMLElement>("#workspace-tree")!;
@@ -25,9 +25,29 @@ export function createWorkspaceBrowser(focusTerminal: () => void) {
   let selectionRevision = 0;
   let selectionQueue = Promise.resolve();
   let selectingSession = false;
-  let userCollapsed = false;
   let editor: ReturnType<typeof import("./workspaceEditor").mountWorkspaceEditor> | undefined;
   let closeGuard: Promise<() => void> | undefined;
+
+  function selectTab(view: "agent" | "files", focus = false) {
+    const active = view === "agent" ? 0 : 1;
+    tabs.forEach((tab, index) => {
+      tab.setAttribute("aria-selected", String(index === active));
+      tab.tabIndex = index === active ? 0 : -1;
+      panels[index].classList.toggle("inactive-view", index !== active);
+      panels[index].inert = index !== active;
+      panels[index].setAttribute("aria-hidden", String(index !== active));
+    });
+    if (focus) tabs[active].focus();
+  }
+
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => selectTab(index === 0 ? "agent" : "files", true));
+    tab.addEventListener("keydown", event => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      selectTab(event.key === "Home" ? "agent" : event.key === "End" ? "files" : index === 0 ? "files" : "agent", true);
+    });
+  });
 
   async function openFile(id: number, relative: string, line = 1, column = 1) {
     try {
@@ -37,21 +57,14 @@ export function createWorkspaceBrowser(focusTerminal: () => void) {
       });
       await closeGuard;
       if (id !== selected?.id || pick.disabled) return false;
-      editor ??= mountWorkspaceEditor(document.querySelector<HTMLElement>("#workspace-editor")!, nativeWorkspace, (visible, opened) => {
-        editorToggle.hidden = !opened;
-        editorToggle.setAttribute("aria-expanded", String(visible));
-      });
+      selectTab("files");
+      editor ??= mountWorkspaceEditor(document.querySelector<HTMLElement>("#workspace-editor")!, nativeWorkspace);
       return await editor.open(id, relative, line, column);
     } catch {
       failure.textContent = "Could not load the file editor.";
       failure.hidden = false;
       return false;
     }
-  }
-
-  function setVisible(visible: boolean) {
-    browser.hidden = !visible;
-    toggle.setAttribute("aria-expanded", String(visible));
   }
 
   function refresh() {
@@ -94,8 +107,8 @@ export function createWorkspaceBrowser(focusTerminal: () => void) {
         selectedSessionDirectory = directory;
         title.textContent = folder.name;
         title.title = directory ?? folder.name;
-        toggle.hidden = false;
-        if (reveal || !userCollapsed) setVisible(true);
+        browser.hidden = false;
+        if (reveal) selectTab("files");
         refresh();
       } catch {
         if (revision !== selectionRevision) return;
@@ -134,25 +147,16 @@ export function createWorkspaceBrowser(focusTerminal: () => void) {
     title.textContent = directory.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || directory;
     title.title = directory;
     tree.textContent = "Loading files…";
-    toggle.hidden = false;
-    if (!userCollapsed) setVisible(true);
+    browser.hidden = false;
     void selectFolder(() => nativeWorkspace.forSession(id), directory, false);
   }
 
   function pickFolder() {
     if (pick.disabled || !prepareSessionChange(null)) return;
-    userCollapsed = false;
     return selectFolder(nativeWorkspace.pick, null, true);
   }
 
   pick.addEventListener("click", pickFolder);
-  editorToggle.addEventListener("click", () => {
-    if (editor && !editor.toggle()) focusTerminal();
-  });
-  toggle.addEventListener("click", () => {
-    userCollapsed = !browser.hidden;
-    setVisible(!userCollapsed);
-  });
   document.querySelector("#workspace-refresh")!.addEventListener("click", refresh);
   async function openLink(target: string) {
     const location = parseEditorLink(target);
@@ -173,6 +177,6 @@ export function createWorkspaceBrowser(focusTerminal: () => void) {
   }
   return {
     openLink, pickFolder, prepareSessionChange, followSession, setSession: drawer.setSession,
-    returnToTerminal: () => editor?.hide(),
+    returnToTerminal: () => selectTab("agent"),
   };
 }

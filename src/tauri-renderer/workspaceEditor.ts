@@ -40,7 +40,7 @@ function failureMessage(reason: unknown) {
 }
 
 /** Load this module on the first file request so the terminal starts independently. */
-export function mountWorkspaceEditor(host: HTMLElement, actions: FileActions, onVisibilityChange: (visible: boolean, opened: boolean) => void) {
+export function mountWorkspaceEditor(host: HTMLElement, actions: FileActions) {
   host.classList.add("workspace-editor");
   host.hidden = true;
   host.innerHTML = `
@@ -70,19 +70,7 @@ export function mountWorkspaceEditor(host: HTMLElement, actions: FileActions, on
 
   function show(visible: boolean) {
     host.hidden = !visible;
-    onVisibilityChange(visible, Boolean(current));
     if (visible) editor.layout();
-  }
-
-  function toggle() {
-    if (!current || loading || saving) return !host.hidden;
-    show(Boolean(host.hidden));
-    if (!host.hidden) editor.focus();
-    return !host.hidden;
-  }
-
-  function hide() {
-    if (!host.hidden) show(false);
   }
 
   new MutationObserver(() => {
@@ -172,5 +160,5 @@ export function mountWorkspaceEditor(host: HTMLElement, actions: FileActions, on
   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void save());
   saveButton.addEventListener("click", () => void save());
   host.querySelector("[data-editor-close]")!.addEventListener("click", close);
-  return { open, close, dirty, toggle, hide };
+  return { open, close, dirty };
 }

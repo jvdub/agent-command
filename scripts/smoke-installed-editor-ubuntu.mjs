@@ -69,6 +69,7 @@ async function open() {
   }));
   await poll("app", () => evaluate(() => document.querySelector("#terminal-start")?.disabled === false));
   // The native chooser can block WebKit's JavaScript request until it closes.
+  await evaluate(() => document.querySelector("#files-tab").click());
   const click = evaluate(() => document.querySelector("#workspace-pick").click());
   click.catch(() => {});
   const win = await poll("native folder chooser", async () => {

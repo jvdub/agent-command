@@ -26,9 +26,6 @@
       <main class="terminal-panel session-main">
       <div class="panel-header terminal-header">
         <div class="terminal-heading"><h1 id="selected-session-title">Terminal</h1><p id="native-status" class="status-meta" role="status">Connecting…</p></div>
-        <button id="workspace-pick" class="secondary" type="button">Open folder</button>
-        <button id="workspace-toggle" class="secondary" type="button" aria-controls="workspace-browser" aria-expanded="false" hidden>Files</button>
-        <button id="workspace-editor-toggle" class="secondary" type="button" aria-controls="workspace-editor" aria-expanded="false" hidden>Editor</button>
         <details id="desktop-menu">
           <summary aria-label="Terminal menu" title="Terminal menu">⋯</summary>
           <div class="desktop-menu-actions">
@@ -52,6 +49,12 @@
         <p id="terminal-launch-error" role="alert" hidden></p>
         <button id="terminal-start" type="submit" disabled>Start session</button>
       </form>
+      <div class="session-tabs" role="tablist" aria-label="Session views">
+        <button id="agent-tab" role="tab" type="button" aria-selected="true" aria-controls="agent-panel">Agent</button>
+        <button id="files-tab" role="tab" type="button" aria-selected="false" aria-controls="files-panel" tabindex="-1">Files</button>
+      </div>
+      <div class="session-views">
+      <section id="agent-panel" class="session-view" role="tabpanel" aria-labelledby="agent-tab">
       <div id="terminal-controls">
         <button id="terminal-manual" class="secondary" type="button" disabled>+ Shell</button>
         <button id="terminal-stop" class="secondary" type="button" disabled>Stop</button>
@@ -64,6 +67,10 @@
         <button id="terminal-find-close" type="button">Close find</button>
       </form>
       <p id="desktop-result" class="status-meta" role="status"></p>
+      <div class="agent-content"><div class="terminal-stage"><div id="terminal" aria-label="Main Agent Terminal"></div><div id="terminal-empty" class="terminal-empty"><h2>Start a session</h2><p>Choose an AI harness or open a shell to begin.</p><button id="terminal-empty-launch" type="button">New session</button></div></div></div>
+      </section>
+      <section id="files-panel" class="session-view inactive-view" role="tabpanel" aria-labelledby="files-tab" aria-hidden="true" inert>
+      <div class="files-toolbar"><button id="workspace-pick" class="secondary" type="button">Open folder</button></div>
       <p id="workspace-error" class="status-meta" role="alert" hidden></p>
       <div class="workspace-layout">
         <aside id="workspace-browser" aria-labelledby="workspace-name" hidden>
@@ -86,9 +93,11 @@
           </details>
         </aside>
         <div class="workspace-content">
-          <div class="terminal-stage"><div id="terminal" aria-label="Main Agent Terminal"></div><div id="terminal-empty" class="terminal-empty"><h2>Start a session</h2><p>Choose an AI harness or open a shell to begin.</p><button id="terminal-empty-launch" type="button">New session</button></div></div>
+          <div class="file-empty"><h2>Select a file</h2><p>Open a file from the Explorer to view and edit it.</p></div>
           <section id="workspace-editor" aria-label="File editor" hidden></section>
         </div>
+      </div>
+      </section>
       </div>
       </main>
     </div>

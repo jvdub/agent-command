@@ -93,8 +93,11 @@
     await waitFor(() => find("#workspace-name").textContent === "Explorer alpha" && find("#workspace-tree").textContent.includes("alpha.txt"), "automatic first workspace");
     await waitFor(() => screen().includes("profile-input-ready"), "profile input readiness");
     const input = windows ? "profile-fixture\r" : "profile-fixture\n";
+    find("#files-tab").click();
     await invoke("terminal_input", { sessionId: alpha.processId, input });
     await waitFor(() => screen().includes(marker), "private terminal output");
+    if (find("#files-panel").inert) throw new Error("Background terminal output changed the active tab");
+    find("#agent-tab").click();
     const beta = await create("Profile beta", directory + separator + "Explorer beta");
     await waitFor(() => find("#workspace-name").textContent === "Explorer beta" && find("#workspace-tree").textContent.includes("beta.txt"), "automatic second workspace");
     if (find("#workspace-tree").textContent.includes("alpha.txt")) throw new Error("Workspace selection leaked across sessions");
@@ -112,6 +115,10 @@
     await waitFor(() => screen().includes(marker) && find("#native-status").textContent === "Running",
       "resumed first terminal replay");
     await waitFor(() => find("#workspace-name").textContent === "Explorer alpha" && find("#workspace-tree").textContent.includes("alpha.txt"), "automatic workspace on switch");
+    if (find("#agent-tab").getAttribute("aria-selected") !== "true" || !find("#files-panel").inert) throw new Error("Selecting session did not open Agent tab");
+    const terminalWidth = find("#terminal").getBoundingClientRect().width;
+    find("#files-tab").click();
+    if (!find("#agent-panel").inert || find("#files-panel").inert || find("#terminal").getBoundingClientRect().width !== terminalWidth) throw new Error("Files tab changed the terminal layout");
     const file = find('#workspace-tree .tree-file');
     file.click();
     await waitFor(() => find("#workspace-editor .view-lines")?.textContent.replace(/\u00a0/g, " ").includes("alpha file"), "file viewer content");
@@ -120,10 +127,10 @@
     editor.querySelector("textarea").focus();
     document.execCommand("insertText", false, "draft ");
     await waitFor(() => editor.querySelector("[data-editor-message]").textContent === "Unsaved changes", "unsaved file");
-    find("#workspace-editor-toggle").click();
-    if (!editor.hidden) throw new Error("Editor toggle did not return to terminal");
-    find("#workspace-editor-toggle").click();
-    if (editor.hidden || editor.querySelector("[data-editor-message]").textContent !== "Unsaved changes") throw new Error("Editor toggle lost the draft");
+    find("#agent-tab").click();
+    if (find("#agent-panel").inert || !find("#files-panel").inert || !screen().includes(marker)) throw new Error("Agent tab lost terminal output");
+    find("#files-tab").click();
+    if (editor.hidden || editor.querySelector("[data-editor-message]").textContent !== "Unsaved changes") throw new Error("Files tab lost the draft");
     const confirm = window.confirm;
     let prompted = false;
     window.confirm = () => { prompted = true; return false; };
