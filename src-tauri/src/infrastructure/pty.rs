@@ -29,15 +29,7 @@ impl Pty {
         size: PtySize,
     ) -> Result<(Self, Output), Box<dyn std::error::Error + Send + Sync>> {
         #[cfg(windows)]
-        let replacement = if program.eq_ignore_ascii_case("codex")
-            || program.eq_ignore_ascii_case("codex.exe")
-            || (is_desktop_codex(program) && !Path::new(program).is_file())
-        {
-            let path = std::env::var_os("PATH").unwrap_or_default();
-            find_harness("codex", std::env::split_paths(&path))
-        } else {
-            None
-        };
+        let replacement = resolve_windows_codex(program, || installed_harness("codex"))?;
         #[cfg(windows)]
         let program = replacement
             .as_deref()
@@ -165,6 +157,35 @@ pub(crate) fn find_harness(name: &str, paths: impl Iterator<Item = PathBuf>) -> 
     None
 }
 
+pub(crate) fn installed_harness(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let found = find_harness(name, std::env::split_paths(&path));
+    #[cfg(windows)]
+    if name == "codex" && found.is_none() {
+        return super::windows_packages::installed_codex();
+    }
+    found
+}
+
+#[cfg(windows)]
+fn resolve_windows_codex(
+    program: &str,
+    discover: impl FnOnce() -> Option<PathBuf>,
+) -> io::Result<Option<PathBuf>> {
+    if program.eq_ignore_ascii_case("codex")
+        || program.eq_ignore_ascii_case("codex.exe")
+        || (is_desktop_codex(program) && !Path::new(program).is_file())
+    {
+        return discover().map(Some).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                "Codex could not be found. Install Codex or make its executable available on PATH, then restart the session.",
+            )
+        });
+    }
+    Ok(None)
+}
+
 fn command_builder(program: &str, args: &[String]) -> io::Result<CommandBuilder> {
     #[cfg(windows)]
     if Path::new(program)
@@ -235,6 +256,33 @@ pub(crate) fn is_desktop_codex(program: &str) -> bool {
 #[cfg(all(windows, test))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stale_desktop_session_resolves_without_changing_custom_programs() {
+        let root = tempfile::tempdir().unwrap();
+        let stale = root
+            .path()
+            .join("WindowsApps/OpenAI.Codex_old/app/resources/codex.exe");
+        let current = root
+            .path()
+            .join("WindowsApps/OpenAI.Codex_new/app/resources/codex.exe");
+        let stale = stale.to_str().unwrap();
+        assert_eq!(
+            resolve_windows_codex(stale, || Some(current.clone())).unwrap(),
+            Some(current)
+        );
+        assert_eq!(
+            resolve_windows_codex(stale, || None).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+        assert_eq!(
+            resolve_windows_codex(r"C:\custom\codex.exe", || panic!(
+                "custom path must not be replaced"
+            ))
+            .unwrap(),
+            None
+        );
+    }
 
     #[test]
     fn bundled_codex_uses_direct_mode_without_duplicate_flags() {

@@ -1,6 +1,6 @@
 [package]
 name = "agentic-command"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 
 [features]
@@ -27,7 +27,7 @@ tempfile = "3"
 tokio = { version = "1", features = ["sync", "time"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Threading"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_Storage_Packaging_Appx", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Threading"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 chacha20poly1305 = "0.11"

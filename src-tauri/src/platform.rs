@@ -3,7 +3,7 @@ use crate::features::sessions::{
     TerminalError,
 };
 use crate::infrastructure::diagnostics::Operation;
-use crate::infrastructure::pty::find_harness;
+use crate::infrastructure::pty::installed_harness;
 use serde::Serialize;
 use std::{error::Error, fs, io, path::PathBuf};
 use tauri::{Manager, WebviewWindowBuilder};
@@ -245,12 +245,11 @@ pub fn terminal_defaults(app: tauri::AppHandle) -> Result<TerminalDefaults, Stri
             directory
         }
     };
-    let path = std::env::var_os("PATH").unwrap_or_default();
     let harnesses = ["codex", "claude", "opencode"]
         .into_iter()
         .map(|name| CliHarness {
             name: name.into(),
-            program: find_harness(name, std::env::split_paths(&path)),
+            program: installed_harness(name),
         })
         .collect();
     Ok(TerminalDefaults {
@@ -465,6 +464,7 @@ async fn terminal_task<T: Send + 'static>(
 #[cfg(test)]
 mod harness_tests {
     use super::*;
+    use crate::infrastructure::pty::find_harness;
 
     #[test]
     fn discovery_requires_absolute_paths_and_executable_files() {

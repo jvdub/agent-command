@@ -1,7 +1,7 @@
 {
   "name": "agentic-command",
   "productName": "Agentic Command",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Desktop wrapper for terminal-based AI harnesses",
   "private": true,
   "author": "jvdub",

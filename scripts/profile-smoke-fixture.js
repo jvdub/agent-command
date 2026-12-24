@@ -181,6 +181,17 @@
     find("#terminal-stop").click();
     await waitFor(async () => (await invoke("terminal_list")).every((record) => !record.isRunning),
       "stopped restored session");
+    if (find("#terminal-program").value === "powershell.exe" || navigator.userAgent.includes("Windows")) {
+      const beta = records.find((record) => record.label === "Profile beta");
+      find(`.session-row[data-id="${beta.id}"]`).click();
+      await waitFor(() => find("#terminal-sessions").value === String(beta.id), "stale Codex session selection");
+      find("#terminal-restart").click();
+      await waitFor(async () => (await invoke("terminal_list")).some((record) => record.id === beta.id && record.isRunning), "stale Codex session restarted");
+      await waitFor(() => screen().includes("CLI-HARNESS-READY-codex") && screen().includes("CLI-HARNESS-ARGS-"), "replacement Codex output");
+      if (!screen().includes("resume") || !screen().includes("--last")) throw new Error("Restart lost saved Codex arguments");
+      find("#terminal-stop").click();
+      await waitFor(async () => (await invoke("terminal_list")).every((record) => !record.isRunning), "stopped stale Codex session");
+    }
   }
 
   window.addEventListener("DOMContentLoaded", async () => {

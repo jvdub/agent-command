@@ -26,7 +26,7 @@ async function createHarnessFixtures() {
   }
   for (const name of ["codex", "claude", "opencode"]) {
     const executable = join(harnessDirectory, name + (windows ? ".cmd" : ""));
-    const source = windows ? "@echo CLI-HARNESS-READY-%~n0\r\n@pause\r\n"
+    const source = windows ? "@echo CLI-HARNESS-READY-%~n0\r\n@echo CLI-HARNESS-ARGS-%*\r\n@pause\r\n"
       : `#!/bin/sh\nprintf 'CLI-HARNESS-READY-${name}\\n'\nread -r line\n`;
     await writeFile(executable, source, { mode: 0o700 });
   }
@@ -103,6 +103,13 @@ try {
   }
   if (!alpha || Boolean(alpha.protectedHistory) === unavailable) {
     throw new Error("Persisted history did not match protection availability");
+  }
+  if (windows) {
+    // Model a saved session whose versioned Codex Desktop executable was removed by an update.
+    const beta = document.sessions.find(({ label }) => label === "Profile beta");
+    beta.launch.program = join(profile, "WindowsApps", "OpenAI.Codex_old", "app", "resources", "codex.exe");
+    beta.launch.args = ["resume", "--last"];
+    await writeFile(join(profile, "sessions.json"), JSON.stringify(document));
   }
   await launch(unavailable ? "restore-unprotected" : "restore");
   await verifyDiagnostics();
