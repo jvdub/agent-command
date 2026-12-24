@@ -60,8 +60,17 @@ jobs:
           windows=(*-setup.exe)
           ubuntu=(*.deb)
           [[ ${#windows[@]} == 1 && ${#ubuntu[@]} == 1 ]]
-          sha256sum "${windows[0]}" "${ubuntu[0]}" > SHA256SUMS.txt
+          # GitHub normalizes spaces in release asset names. Match the download names.
+          windows_name=${windows[0]// /.}
+          ubuntu_name=${ubuntu[0]// /.}
+          if [[ "${windows[0]}" != "$windows_name" ]]; then
+            mv -- "${windows[0]}" "$windows_name"
+          fi
+          if [[ "${ubuntu[0]}" != "$ubuntu_name" ]]; then
+            mv -- "${ubuntu[0]}" "$ubuntu_name"
+          fi
+          sha256sum "$windows_name" "$ubuntu_name" > SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --title "Agentic Command $GITHUB_REF_NAME" --generate-notes \
             --notes 'Windows 11 x64 and Ubuntu 24.04 amd64 installers. The Windows installer is unsigned. Verify the downloads using SHA256SUMS.txt.' \
-            "${windows[0]}" "${ubuntu[0]}" SHA256SUMS.txt
+            "$windows_name" "$ubuntu_name" SHA256SUMS.txt
