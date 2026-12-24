@@ -1,8 +1,62 @@
 use super::{assert_terminal_window, desktop_links};
-use crate::features::sessions::{error, TerminalError};
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use crate::features::harnesses::HarnessId;
+use crate::features::sessions::{error, Session, TerminalError};
+use std::path::PathBuf;
+use tauri::menu::{Menu, MenuBuilder, SubmenuBuilder};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
+
+pub fn file_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let file = SubmenuBuilder::new(app, "&File")
+        .text("app-settings", "Settings…")
+        .text("app-preferences", "Preferences…")
+        .separator()
+        .text("app-close", "Close")
+        .build()?;
+    MenuBuilder::new(app).item(&file).build()
+}
+
+pub fn handle_menu(window: &WebviewWindow, id: &str) -> tauri::Result<()> {
+    match id {
+        "app-settings" | "app-preferences" => {
+            window.emit_to(window.label(), "desktop-menu-action", id)
+        }
+        "app-close" => window.close(),
+        _ => Ok(()),
+    }
+}
+
+#[tauri::command]
+pub async fn desktop_pick_launcher(
+    window: WebviewWindow,
+) -> Result<Option<PathBuf>, TerminalError> {
+    assert_terminal_window(&window)?;
+    desktop_task(move || {
+        window
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("Choose a harness launcher")
+            .blocking_pick_file()
+            .map(|file| file.into_path().map_err(|e| error("invalidLauncher", e)))
+            .transpose()
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn desktop_set_harness_override(
+    window: WebviewWindow,
+    session: State<'_, Session>,
+    harness: HarnessId,
+    path: Option<PathBuf>,
+) -> Result<(), TerminalError> {
+    assert_terminal_window(&window)?;
+    let session = session.inner().clone();
+    desktop_task(move || session.set_harness_override(harness, path)).await
+}
 
 pub fn configure(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     let smoke_profile = std::env::var_os("AGENTIC_COMMAND_SMOKE_PROFILE").is_some();

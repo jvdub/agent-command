@@ -1,5 +1,6 @@
 import { Channel } from "@tauri-apps/api/core";
-import { commands, type LaunchRequest, type ProfileTheme, type Snapshot_Deserialize } from "./generated/bindings.ts";
+import { commands, type HarnessId, type LaunchRequest, type ProfileTheme, type Snapshot_Deserialize } from "./generated/bindings.ts";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 async function unwrap<T>(result: Promise<{ status: "ok"; data: T } | { status: "error"; error: unknown }>): Promise<T> {
   const response = await result;
@@ -36,6 +37,9 @@ export const nativeGit = {
 };
 
 export const nativeDesktop = {
+  listenMenu: (handler: (action: string) => void) => getCurrentWindow().listen<string>("desktop-menu-action", ({ payload }) => handler(payload)),
+  pickLauncher: () => unwrap(commands.desktopPickLauncher()),
+  setHarnessOverride: (harness: HarnessId, path: string | null) => unwrap(commands.desktopSetHarnessOverride(harness, path)),
   readClipboard: () => unwrap(commands.desktopReadClipboard()),
   writeClipboard: (text: string) => unwrap(commands.desktopWriteClipboard(text)),
   openUrl: (url: string) => unwrap(commands.desktopOpenUrl(url)),

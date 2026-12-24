@@ -1,10 +1,16 @@
-import { deepStrictEqual, strictEqual } from "node:assert";
+import { deepStrictEqual, match, strictEqual } from "node:assert";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { desktopShortcut } from "../src/tauri-renderer/desktopShortcuts.ts";
 import { pasteCurrentTerminal } from "../src/tauri-renderer/desktopClipboard.ts";
 
 const terminal = { focus: "terminal", launcherOpen: false, findOpen: false };
 const editable = { ...terminal, focus: "editable" };
+
+test("appearance lives in a dedicated preferences dialog", () => {
+  const html = readFileSync(new URL("../src/tauri-renderer/index.html", import.meta.url), "utf8");
+  match(html, /<dialog\b[^>]*id="app-preferences"[^>]*>(?:(?!<\/dialog>)[\s\S])*id="desktop-theme"/);
+});
 
 function key(value, overrides = {}) {
   return {

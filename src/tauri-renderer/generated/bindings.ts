@@ -19,6 +19,8 @@ export const commands = {
 	desktopReadClipboard: (options?: InvokeOptions) => typedError<string, TerminalError>(__TAURI_INVOKE("desktop_read_clipboard", undefined, options)),
 	desktopWriteClipboard: (text: string, options?: InvokeOptions) => typedError<null, TerminalError>(__TAURI_INVOKE("desktop_write_clipboard", { text }, options)),
 	desktopOpenUrl: (url: string, options?: InvokeOptions) => typedError<null, TerminalError>(__TAURI_INVOKE("desktop_open_url", { url }, options)),
+	desktopPickLauncher: (options?: InvokeOptions) => typedError<string | null, TerminalError>(__TAURI_INVOKE("desktop_pick_launcher", undefined, options)),
+	desktopSetHarnessOverride: (harness: HarnessId, path: string | null, options?: InvokeOptions) => typedError<null, TerminalError>(__TAURI_INVOKE("desktop_set_harness_override", { harness, path }, options)),
 	profileGetPreferences: (options?: InvokeOptions) => typedError<ProfilePreferences_Serialize, TerminalError>(__TAURI_INVOKE("profile_get_preferences", undefined, options)),
 	profileSetSelected: (sessionId: number | null, options?: InvokeOptions) => typedError<null, TerminalError>(__TAURI_INVOKE("profile_set_selected", { sessionId }, options)),
 	profileSetTheme: (theme: ProfileTheme, options?: InvokeOptions) => typedError<null, TerminalError>(__TAURI_INVOKE("profile_set_theme", { theme }, options)),
@@ -82,13 +84,15 @@ export type ChangedFile = {
 export type CliHarness = CliHarness_Serialize | CliHarness_Deserialize;
 
 export type CliHarness_Deserialize = {
-	name: string,
+	name: HarnessId,
 	program?: string | null,
+	overridePath?: string | null,
 };
 
 export type CliHarness_Serialize = {
-	name: string,
+	name: HarnessId,
 	program: string | null,
+	overridePath: string | null,
 };
 
 export type DirectoryListing = {
@@ -98,6 +102,8 @@ export type DirectoryListing = {
 
 export type EditorError = { workspace: WorkspaceError } | "notFile" | "tooLarge" | "notText" | "changed" | "unavailable";
 
+export type HarnessId = "codex" | "claude" | "opencode";
+
 export type Health = {
 	ready: boolean,
 };
@@ -105,6 +111,7 @@ export type Health = {
 export type LaunchRequest = LaunchRequest_Serialize | LaunchRequest_Deserialize;
 
 export type LaunchRequest_Deserialize = {
+	harness?: HarnessId | null,
 	agent?: boolean,
 	program: string,
 	args: string[],
@@ -114,6 +121,7 @@ export type LaunchRequest_Deserialize = {
 };
 
 export type LaunchRequest_Serialize = {
+	harness?: HarnessId,
 	agent: boolean,
 	program: string,
 	args: string[],
@@ -127,11 +135,13 @@ export type ProfilePreferences = ProfilePreferences_Serialize | ProfilePreferenc
 export type ProfilePreferences_Deserialize = {
 	selectedSessionId?: number | null,
 	theme: ProfileTheme,
+	harnessOverrides?: Partial<{ [key in HarnessId]: string }>,
 };
 
 export type ProfilePreferences_Serialize = {
 	selectedSessionId: number | null,
 	theme: ProfileTheme,
+	harnessOverrides?: Partial<{ [key in HarnessId]: string }>,
 };
 
 export type ProfileTheme = "system" | "light" | "dark";

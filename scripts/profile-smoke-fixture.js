@@ -53,7 +53,7 @@
       throw new Error("Missing known CLI harnesses");
     }
     for (const { name, program } of defaults.harnesses) {
-      if (!program?.includes("CLI fixtures") || ![...harness.options].some((option) => option.value === program && !option.disabled)) {
+      if (!program?.includes("CLI fixtures") || ![...harness.options].some((option) => option.value === name && option.dataset.program === program && !option.disabled)) {
         throw new Error("CLI discovery failed for " + name);
       }
     }
@@ -62,7 +62,7 @@
       const card = Array.from(document.querySelectorAll(".harness-card")).find((card) => card.dataset.program === cli.program);
       if (!card || card.disabled) throw new Error("Missing available harness card");
       card.click();
-      if (program.value !== harness.value || find("#terminal-agent").checked) {
+      if (program.value !== cli.program || harness.value !== cli.name || find("#terminal-agent").checked) {
         throw new Error("CLI launcher did not select the executable or granted Git prompt access without consent");
       }
       if (card.getAttribute("aria-pressed") !== "true") throw new Error("Selected harness card was not reflected");
@@ -77,6 +77,10 @@
     harness.value = "";
     harness.dispatchEvent(new Event("change", { bubbles: true }));
     if (program.value !== defaults.program) throw new Error("Custom command did not restore shell");
+  }
+
+  async function menu(action) {
+    await invoke("health", { diagnostic: `profile-smoke-menu:app-${action}` });
   }
 
   async function writeProfile() {
@@ -135,17 +139,25 @@
     let prompted = false;
     window.confirm = () => { prompted = true; return false; };
     try {
+      await menu("close");
+      await waitFor(() => prompted && !editor.hidden, "File Close respects the unsaved draft");
+      prompted = false;
       find(`.session-row[data-id="${beta.id}"]`).click();
       if (!prompted || picker.value !== String(alpha.id) || editor.hidden) throw new Error("Cancelled workspace change lost the active file or session");
     } finally { window.confirm = confirm; }
     editor.querySelector("[data-editor-save]").click();
     await waitFor(() => editor.querySelector("[data-editor-message]").textContent === "Saved", "save preserved draft");
     editor.querySelector("[data-editor-close]").click();
+    await menu("preferences");
+    await waitFor(() => find("#app-preferences").open, "File Preferences");
     const theme = find("#desktop-theme");
     theme.value = "dark";
     theme.dispatchEvent(new Event("change", { bubbles: true }));
     await waitFor(async () => !theme.disabled && (await invoke("profile_get_preferences")).theme === "dark",
       "persistent theme");
+    find("#app-preferences").close();
+    const codex = (await invoke("terminal_defaults")).harnesses.find(cli => cli.name === "codex");
+    await invoke("desktop_set_harness_override", { harness: "codex", path: codex.program });
   }
 
   async function restoreProfile(available) {
@@ -164,6 +176,11 @@
     if (find("#desktop-theme").value !== "dark" || document.documentElement.dataset.theme !== "dark") {
       throw new Error("Restored theme did not reach the renderer");
     }
+    await menu("settings");
+    await waitFor(() => find("#app-settings").open && find("#settings-harnesses").textContent.includes("Custom launcher"), "persisted launcher in File Settings");
+    find('#settings-harnesses button[aria-label="Reset Codex to auto-detect"]').click();
+    await waitFor(() => find("#settings-status").textContent === "Auto-detect restored.", "reset Codex launcher");
+    find("#app-settings").close();
     if (available) {
       const bytes = await invoke("profile_get_history", { sessionId: alpha.id });
       if (!new TextDecoder().decode(new Uint8Array(bytes)).includes(marker)) {

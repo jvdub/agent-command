@@ -1,9 +1,9 @@
+use crate::features::harnesses::HarnessId;
 use crate::features::sessions::{
     LaunchRequest, ProfilePreferences, ProfileTheme, Session, SessionSummary, Snapshot,
     TerminalError,
 };
 use crate::infrastructure::diagnostics::Operation;
-use crate::infrastructure::pty::installed_harness;
 use serde::Serialize;
 use std::{error::Error, fs, io, path::PathBuf};
 use tauri::{Manager, WebviewWindowBuilder};
@@ -54,6 +54,12 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
         .filter(|_| tauri::is_dev());
     let trace_webview = smoke_directory.is_some();
     let mut builder = WebviewWindowBuilder::from_config(app, window)?
+        .menu(desktop::file_menu(app.handle())?)
+        .on_menu_event(|window, event| {
+            if let Some(main) = window.get_webview_window("main") {
+                let _ = desktop::handle_menu(&main, event.id().as_ref());
+            }
+        })
         .on_navigation(move |url| {
             let allowed = if let Some(dev_url) = &dev_url {
                 url.origin() == dev_url.origin()
@@ -136,7 +142,10 @@ pub fn health(
         if let Some(diagnostic) = diagnostic {
             #[cfg(feature = "native-smoke")]
             if profile.profile_smoke {
-                if diagnostic == "profile-smoke-ready" {
+                if let Some(action) = diagnostic.strip_prefix("profile-smoke-menu:") {
+                    desktop::handle_menu(&_window, action)
+                        .map_err(|_| "Could not dispatch menu action")?;
+                } else if diagnostic == "profile-smoke-ready" {
                     fs::write(directory.join("profile-smoke-ready"), "ready\n")
                         .map_err(|_| "Could not write the profile smoke result")?;
                     _window
@@ -186,9 +195,11 @@ pub struct TerminalDefaults {
 }
 
 #[derive(Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct CliHarness {
-    name: String,
+    name: HarnessId,
     program: Option<PathBuf>,
+    override_path: Option<PathBuf>,
 }
 
 #[tauri::command]
@@ -228,13 +239,16 @@ pub async fn profile_get_history(
     .await
 }
 
-#[tauri::command]
-pub fn terminal_defaults(app: tauri::AppHandle) -> Result<TerminalDefaults, String> {
-    let program = if cfg!(windows) {
+fn default_shell() -> String {
+    if cfg!(windows) {
         "powershell.exe".into()
     } else {
         std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into())
-    };
+    }
+}
+
+#[tauri::command]
+pub async fn terminal_defaults(app: tauri::AppHandle) -> Result<TerminalDefaults, String> {
     let directory = app.path().home_dir().map_err(|e| e.to_string())?;
     #[cfg(feature = "native-smoke")]
     let directory = {
@@ -245,18 +259,27 @@ pub fn terminal_defaults(app: tauri::AppHandle) -> Result<TerminalDefaults, Stri
             directory
         }
     };
-    let harnesses = ["codex", "claude", "opencode"]
-        .into_iter()
-        .map(|name| CliHarness {
-            name: name.into(),
-            program: installed_harness(name),
-        })
-        .collect();
-    Ok(TerminalDefaults {
-        program,
+    let preferences = app
+        .state::<Session>()
+        .preferences()
+        .map_err(|_| "Could not read harness settings")?;
+    tauri::async_runtime::spawn_blocking(move || TerminalDefaults {
+        program: default_shell(),
         directory,
-        harnesses,
+        harnesses: HarnessId::ALL
+            .into_iter()
+            .map(|name| {
+                let override_path = preferences.harness_overrides.get(&name).cloned();
+                CliHarness {
+                    name,
+                    program: name.resolve(override_path.as_deref()).ok(),
+                    override_path,
+                }
+            })
+            .collect(),
     })
+    .await
+    .map_err(|_| "Could not detect harness launchers".to_string())
 }
 
 #[tauri::command]
@@ -300,16 +323,14 @@ pub async fn terminal_start(
 #[tauri::command]
 pub async fn terminal_open_manual(
     session: tauri::State<'_, Session>,
-    app: tauri::AppHandle,
     owner_id: u32,
     cols: u16,
     rows: u16,
 ) -> Result<SessionSummary, TerminalError> {
-    let defaults =
-        terminal_defaults(app).map_err(|e| crate::features::sessions::error("defaultShell", e))?;
     let request = LaunchRequest {
+        harness: None,
         agent: false,
-        program: defaults.program,
+        program: default_shell(),
         args: Vec::new(),
         directory: String::new(),
         cols,
@@ -464,7 +485,7 @@ async fn terminal_task<T: Send + 'static>(
 #[cfg(test)]
 mod harness_tests {
     use super::*;
-    use crate::infrastructure::pty::find_harness;
+    use crate::features::harnesses::find_harness;
 
     #[test]
     fn discovery_requires_absolute_paths_and_executable_files() {

@@ -1,3 +1,4 @@
+use crate::features::harnesses::{validate_override, HarnessId};
 use crate::infrastructure::diagnostics::{
     Diagnostics, Event, EventSink, FailureKind, LogWorker, Operation,
 };
@@ -235,6 +236,8 @@ struct OutputBuffer {
 #[derive(Clone, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LaunchRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) harness: Option<HarnessId>,
     #[serde(default)]
     pub(crate) agent: bool,
     pub(crate) program: String,
@@ -427,7 +430,7 @@ impl Session {
         self.0
             .preferences
             .lock()
-            .map(|preferences| *preferences)
+            .map(|preferences| preferences.clone())
             .map_err(|e| error("profileLock", e))
     }
 
@@ -437,6 +440,28 @@ impl Session {
             .lock()
             .map_err(|e| error("profileLock", e))?
             .theme = theme;
+        self.0.profile_dirty.store(true, Ordering::Release);
+        Ok(())
+    }
+
+    pub fn set_harness_override(
+        &self,
+        harness: HarnessId,
+        path: Option<PathBuf>,
+    ) -> Result<(), TerminalError> {
+        if let Some(path) = &path {
+            validate_override(path).map_err(|e| error("invalidLauncher", e))?;
+        }
+        let mut preferences = self
+            .0
+            .preferences
+            .lock()
+            .map_err(|e| error("profileLock", e))?;
+        if let Some(path) = path {
+            preferences.harness_overrides.insert(harness, path);
+        } else {
+            preferences.harness_overrides.remove(&harness);
+        }
         self.0.profile_dirty.store(true, Ordering::Release);
         Ok(())
     }
@@ -644,8 +669,9 @@ impl Session {
                 "Select an existing absolute working directory",
             ));
         }
-        let (pty, mut reader) = Pty::start(&request.program, &request.args, directory, size)
-            .map_err(|e| {
+        let program = self.launch_program(request)?;
+        let (pty, mut reader) =
+            Pty::start(&program, &request.args, directory, size).map_err(|e| {
                 let reason = match e.downcast_ref::<std::io::Error>().map(std::io::Error::kind) {
                     Some(std::io::ErrorKind::NotFound) => FailureKind::NotFound,
                     Some(std::io::ErrorKind::PermissionDenied) => FailureKind::PermissionDenied,
@@ -701,6 +727,39 @@ impl Session {
             output,
             exit_code: None,
         })
+    }
+
+    fn launch_program(&self, request: &LaunchRequest) -> Result<String, TerminalError> {
+        let resolved = if let Some(harness) = request.harness {
+            let preferences = self.preferences()?;
+            harness
+                .resolve(
+                    preferences
+                        .harness_overrides
+                        .get(&harness)
+                        .map(PathBuf::as_path),
+                )
+                .map(Some)
+        } else {
+            #[cfg(windows)]
+            {
+                crate::features::harnesses::resolve_windows_codex(&request.program, || {
+                    crate::features::harnesses::installed_harness("codex")
+                })
+            }
+            #[cfg(not(windows))]
+            {
+                Ok(None)
+            }
+        }
+        .map_err(|e| error("launchFailed", e))?;
+        match resolved {
+            Some(path) => path
+                .into_os_string()
+                .into_string()
+                .map_err(|_| error("launchFailed", "Launcher path is not valid Unicode")),
+            None => Ok(request.program.clone()),
+        }
     }
 
     #[cfg(test)]
@@ -998,6 +1057,7 @@ mod tests {
 
     fn request(program: &str, args: &[&str], directory: &Path) -> LaunchRequest {
         LaunchRequest {
+            harness: None,
             agent: false,
             program: program.into(),
             args: args.iter().map(|arg| (*arg).into()).collect(),
@@ -1005,6 +1065,20 @@ mod tests {
             cols: 80,
             rows: 24,
         }
+    }
+
+    #[test]
+    fn saved_harness_identity_round_trips_and_legacy_programs_still_load() {
+        let legacy = serde_json::json!({
+            "program": "custom-codex", "args": ["resume"], "directory": "/workspace",
+            "cols": 80, "rows": 24
+        });
+        let request: LaunchRequest = serde_json::from_value(legacy.clone()).unwrap();
+        assert_eq!(request.program, "custom-codex");
+        let mut managed = legacy;
+        managed["harness"] = "codex".into();
+        let request: LaunchRequest = serde_json::from_value(managed).unwrap();
+        assert_eq!(serde_json::to_value(request).unwrap()["harness"], "codex");
     }
 
     fn poll_until_exit(session: &Session) -> (String, u32) {
@@ -1025,6 +1099,70 @@ mod tests {
             "PTY did not exit; received {:?}",
             String::from_utf8_lossy(&bytes)
         );
+    }
+
+    #[test]
+    fn restored_harness_uses_the_current_override_on_restart() {
+        fn launcher(folder: &Path, marker: &str) -> PathBuf {
+            std::fs::create_dir_all(folder).unwrap();
+            let path = folder.join(if cfg!(windows) { "codex.cmd" } else { "codex" });
+            let script = if cfg!(windows) {
+                format!("@echo {marker}-%~1\r\n@exit /b 0\r\n")
+            } else {
+                format!("#!/bin/sh\nprintf '%s-%s\\n' '{marker}' \"$1\"\n")
+            };
+            std::fs::write(&path, script).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            path
+        }
+
+        let fixture = tempfile::tempdir().unwrap();
+        let profile = fixture.path().join("profile");
+        std::fs::create_dir(&profile).unwrap();
+        let old = launcher(&fixture.path().join("old"), "old-launcher");
+        let new = launcher(&fixture.path().join("new"), "new-launcher");
+        let id = {
+            let sessions = Session::default();
+            sessions.open_profile(profile.clone(), false).unwrap();
+            sessions
+                .set_harness_override(HarnessId::Codex, Some(old.clone()))
+                .unwrap();
+            let mut launch = request("", &["resume"], fixture.path());
+            launch.harness = Some(HarnessId::Codex);
+            let id = sessions
+                .create(launch, Some("Saved Codex".into()), None)
+                .unwrap()
+                .id;
+            assert!(poll_until_exit(&sessions).0.contains("old-launcher-resume"));
+            sessions.persist_profile().unwrap();
+            id
+        };
+        std::fs::remove_file(old).unwrap();
+        let restored = Session::default();
+        restored.open_profile(profile, false).unwrap();
+        assert_eq!(
+            restored
+                .restart(id, 80, 24)
+                .err()
+                .expect("missing override")
+                .code,
+            "launchFailed"
+        );
+        assert!(!restored.list().unwrap()[0].is_running);
+        restored
+            .set_harness_override(HarnessId::Codex, Some(new))
+            .unwrap();
+        let result = restored.restart(id, 80, 24).unwrap();
+        assert_eq!(result.id, id);
+        assert!(poll_until_exit(&restored).0.contains("new-launcher-resume"));
+        restored
+            .set_harness_override(HarnessId::Codex, None)
+            .unwrap();
+        assert!(restored.preferences().unwrap().harness_overrides.is_empty());
     }
 
     #[test]

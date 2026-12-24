@@ -19,7 +19,6 @@
   border-bottom: 1px solid var(--border);
 }
 
-.workspace-editor-bar button { border-radius: 6px; padding: 6px 10px; font-size: 12px; }
 
 .workspace-editor-bar strong {
   flex: 1;

@@ -14,14 +14,6 @@
         <nav id="session-list" aria-label="Terminal sessions"></nav>
         <p id="session-list-empty">No sessions yet</p>
         <select id="terminal-sessions" aria-label="Terminal" disabled hidden></select>
-        <div class="session-sidebar-footer">
-          <label for="desktop-theme">Appearance</label>
-          <select id="desktop-theme" disabled>
-            <option value="system">System</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select>
-        </div>
       </aside>
       <main class="terminal-panel session-main">
       <div class="panel-header terminal-header">
@@ -137,6 +129,22 @@
         </div>
       </section>
     </div>
+    <dialog id="app-settings" class="app-dialog" aria-labelledby="settings-heading">
+      <header><h2 id="settings-heading">Settings</h2><form method="dialog"><button class="secondary">Done</button></form></header>
+      <h3>Harness launchers</h3>
+      <div id="settings-harnesses"></div>
+      <p id="settings-status" role="status"></p>
+    </dialog>
+    <dialog id="app-preferences" class="app-dialog" aria-labelledby="preferences-heading">
+      <header><h2 id="preferences-heading">Preferences</h2><form method="dialog"><button class="secondary">Done</button></form></header>
+      <label for="desktop-theme">Appearance</label>
+      <select id="desktop-theme" disabled>
+        <option value="system">System</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+      <p id="preferences-status" role="status"></p>
+    </dialog>
     <script type="module" src="/main.ts"></script>
   </body>
 </html>

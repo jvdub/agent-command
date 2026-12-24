@@ -32,6 +32,18 @@ The Tauri app uses its own per-user application-data directory. Saved preference
 
 The Tauri capability configuration is scoped to the local main window. The content security policy restricts resource and network access and the app denies remote navigation and additional WebView windows. External links are opened through validated native operations. The Explorer follows a selected session by requesting a workspace grant for its stored launch directory using the native session ID. Explicit folder selection remains available through the native picker. Workspace commands resolve paths against the current selected folder and reject escapes, including through symlinks or junctions. Explicit user consent governs Git prompt delivery to a running agent.
 
-CLI harness discovery examines absolute desktop PATH directories for the supported executable names. Launching a command uses the native PTY and the chosen working directory. A user-operated shell executes commands with the user's local permissions.
+`features/harnesses.rs` resolves the supported harness IDs against the profile's
+launcher overrides or the absolute directories on the desktop PATH. Windows
+also checks the registered Codex package. Named harness sessions store the
+harness ID and resolve its launcher on every start and restart. Custom and
+legacy sessions keep their saved program. The native PTY owns process launch in
+the selected working directory. A user-operated shell executes commands with
+the user's local permissions.
+
+`platform/desktop.rs` owns the native File menu and sends Settings and
+Preferences actions to the main window. `appSettings.ts` owns those dialogs and
+uses the typed IPC adapter for launcher selection and updates. The existing
+profile stores appearance and launcher overrides. File Close uses the native
+window-close request so the editor's unsaved-change guard runs before shutdown.
 
 Native smoke test hooks require the `native-smoke` feature and an isolated smoke profile. Release packages omit that feature. See the [implementation plan](specs/tauri-implementation-plan.md) and [release checklist](release-checklist.md) for acceptance gates and test procedures.

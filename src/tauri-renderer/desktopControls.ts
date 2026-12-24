@@ -31,6 +31,7 @@ export function createDesktopControls({
   const menu = element<HTMLDetailsElement>("desktop-menu");
   const menuActions = menu.querySelector<HTMLElement>(".desktop-menu-actions")!;
   const theme = element<HTMLSelectElement>("desktop-theme");
+  const preferencesStatus = element("preferences-status");
   const find = element<HTMLFormElement>("terminal-find");
   const query = element<HTMLInputElement>("terminal-query");
   const result = element("desktop-result");
@@ -163,6 +164,7 @@ export function createDesktopControls({
     if (!menu.contains(target)) closeMenu();
   });
   document.addEventListener("keydown", (event) => {
+    if (document.querySelector(".app-dialog[open]")) return;
     const target = event.target instanceof Element ? event.target : null;
     const focus = target && mount.contains(target)
       ? "terminal"
@@ -188,6 +190,7 @@ export function createDesktopControls({
   });
   element("terminal-find-close").addEventListener("click", () => run("dismissFind"));
   theme.addEventListener("change", () => {
+    preferencesStatus.textContent = "";
     const previous = preference;
     preference = theme.value as ProfileTheme;
     applyTheme();
@@ -195,7 +198,8 @@ export function createDesktopControls({
     void nativeProfile.setTheme(preference).catch((error) => {
       preference = previous;
       applyTheme();
-      showError(error);
+      preferencesStatus.textContent = error && typeof error === "object" && "message" in error
+        ? String(error.message) : String(error);
     }).finally(() => {
       theme.disabled = false;
     });

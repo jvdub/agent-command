@@ -5,11 +5,12 @@ import "../renderer/styles.css";
 import "./terminal.css";
 import { TERMINAL_OPTIONS } from "../renderer/constants.js";
 import { createDesktopControls } from "./desktopControls";
+import { bindAppSettings, harnessNames } from "./appSettings";
 import { createWorkspaceBrowser } from "./workspaceBrowser";
 import { editorLinks } from "./editorLink";
 import { parseLaunchArguments } from "./launchArguments";
 import { getNativeHealth, nativeProfile, nativeTerminal } from "./native";
-import type { SessionSummary_Serialize as SessionSummary } from "./generated/bindings";
+import type { CliHarness_Serialize as CliHarness, HarnessId, SessionSummary_Serialize as SessionSummary } from "./generated/bindings";
 
 const workspace = createWorkspaceBrowser(() => terminal.focus());
 const mount = document.querySelector<HTMLElement>("#terminal");
@@ -376,14 +377,14 @@ picker.addEventListener("change", () => void chooseRecord(Number(picker.value)))
 
 function syncHarness() {
   for (const card of harnessCards.querySelectorAll<HTMLButtonElement>("button")) {
-    card.setAttribute("aria-pressed", String(!card.disabled && card.dataset.program === harness!.value));
+    card.setAttribute("aria-pressed", String(!card.disabled && card.dataset.harness === harness!.value));
   }
   const selected = harness!.selectedOptions[0];
   start!.textContent = harness!.value ? `Start ${selected.textContent}` : "Start session";
 }
 
 harness.addEventListener("change", () => {
-  program.value = harness.value || shellProgram;
+  program.value = harness.selectedOptions[0]?.dataset.program || shellProgram;
   args.value = "";
   agent.checked = false;
   advanced.open = !harness.value;
@@ -391,18 +392,19 @@ harness.addEventListener("change", () => {
   syncHarness();
 });
 program.addEventListener("input", () => {
-  if (harness.value && program.value !== harness.value) {
+  if (harness.value && program.value !== harness.selectedOptions[0]?.dataset.program) {
     harness.value = "";
     agent.checked = false;
     syncHarness();
   }
 });
 
-function addHarnessCard(name: string, executable: string | null, detail: string) {
+function addHarnessCard(id: HarnessId | "", name: string, executable: string | null, detail: string) {
   const card = document.createElement("button");
   card.className = "harness-card";
   card.type = "button";
   card.dataset.program = executable ?? "";
+  card.dataset.harness = id;
   card.disabled = executable === null;
   const title = document.createElement("span");
   title.textContent = name;
@@ -410,11 +412,34 @@ function addHarnessCard(name: string, executable: string | null, detail: string)
   description.textContent = detail;
   card.append(title, description);
   card.addEventListener("click", () => {
-    harness!.value = executable ?? "";
+    harness!.value = id;
     harness!.dispatchEvent(new Event("change"));
   });
   harnessCards.append(card);
 }
+
+function renderHarnesses(harnesses: CliHarness[], initial = false) {
+  const selected = harness!.value;
+  harness!.replaceChildren(new Option("Custom command or shell", ""));
+  harnessCards.replaceChildren();
+  for (const cli of harnesses) {
+    const option = new Option(harnessNames[cli.name], cli.name);
+    option.dataset.program = cli.program ?? "";
+    option.disabled = cli.program === null;
+    harness!.add(option);
+    addHarnessCard(cli.name, harnessNames[cli.name], cli.program, cli.program ? "Available" : "Unavailable");
+  }
+  addHarnessCard("", "Shell / custom", "", "Local terminal");
+  const next = initial ? harnesses.find(cli => cli.program) : harnesses.find(cli => cli.name === selected);
+  harness!.value = next?.program ? next.name : "";
+  if (initial) harness!.dispatchEvent(new Event("change"));
+  else {
+    if (selected) program!.value = next?.program ?? shellProgram;
+    syncHarness();
+  }
+}
+
+void bindAppSettings(renderHarnesses).catch(showError);
 
 browse.addEventListener("click", async () => {
   browse.disabled = true;
@@ -446,14 +471,16 @@ form.addEventListener("submit", (event) => {
   if (!workspace.prepareSessionChange(directory.value)) return;
   void changeRecords(async () => {
     fit.fit();
+    const managed = harness.value && program.value === harness.selectedOptions[0]?.dataset.program;
     const created = await nativeTerminal.start({
       agent: agent.checked,
-      program: program.value,
+      harness: managed ? harness.value as HarnessId : null,
+      program: managed ? "" : program.value,
       args: launchArgs,
       directory: directory.value,
       cols: terminal.cols,
       rows: terminal.rows,
-    }, label.value.trim() || (program.value === harness.value ? harness.selectedOptions[0]?.textContent : null) || null);
+    }, label.value.trim() || (managed ? harness.selectedOptions[0]?.textContent : null) || null);
     desktop.closeLauncher();
     agent.checked = false;
     label.value = "";
@@ -490,19 +517,7 @@ void Promise.all([getNativeHealth(), nativeTerminal.defaults(), nativeTerminal.l
   ([health, defaults, existing, preferences]) => {
     shellProgram = defaults.program;
     program.value = shellProgram;
-    const names: Record<string, string> = { codex: "Codex", claude: "Claude Code", opencode: "OpenCode" };
-    for (const cli of defaults.harnesses) {
-      const option = new Option(names[cli.name] ?? cli.name, cli.program ?? "");
-      if (cli.program === null) {
-        option.disabled = true;
-        option.textContent += " (not found on PATH)";
-      }
-      harness.add(option);
-      addHarnessCard(names[cli.name] ?? cli.name, cli.program, cli.program ? "Available" : "Not installed");
-    }
-    addHarnessCard("Shell / custom", "", "Local terminal");
-    harness.value = defaults.harnesses.find((cli) => cli.program)?.program ?? "";
-    harness.dispatchEvent(new Event("change"));
+    renderHarnesses(defaults.harnesses, true);
     directory.value = defaults.directory;
     ready = health.ready;
     desktop.initTheme(preferences.theme);

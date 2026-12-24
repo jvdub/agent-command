@@ -1,4 +1,5 @@
 use super::LaunchRequest;
+use crate::features::harnesses::HarnessId;
 use crate::infrastructure::history_protection::HistoryProtection;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
@@ -24,11 +25,13 @@ pub struct ProfileSnapshot {
     pub sessions: Vec<SavedSession>,
 }
 
-#[derive(Clone, Copy, Default, Deserialize, Serialize, specta::Type)]
+#[derive(Clone, Default, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfilePreferences {
     pub selected_session_id: Option<u32>,
     pub theme: ProfileTheme,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub harness_overrides: BTreeMap<HarnessId, PathBuf>,
 }
 
 #[derive(Clone, Copy, Default, Deserialize, Serialize, specta::Type)]
@@ -249,6 +252,7 @@ mod tests {
             preferences: ProfilePreferences {
                 selected_session_id: Some(7),
                 theme: ProfileTheme::Dark,
+                ..ProfilePreferences::default()
             },
             sessions: vec![SavedSession {
                 metadata: SessionMetadata {
@@ -256,6 +260,7 @@ mod tests {
                     key: Some([7; 16]),
                     label: "Project shell".into(),
                     launch: LaunchRequest {
+                        harness: None,
                         agent: true,
                         program: "shell".into(),
                         args: vec!["-i".into()],
@@ -453,6 +458,7 @@ mod tests {
         };
         let id = session
             .start(LaunchRequest {
+                harness: None,
                 agent: false,
                 program: program.into(),
                 args: args.iter().map(|arg| (*arg).into()).collect(),

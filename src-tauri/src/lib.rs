@@ -63,6 +63,8 @@ fn ipc() -> tauri_specta::Builder<tauri::Wry> {
             platform::desktop::desktop_read_clipboard,
             platform::desktop::desktop_write_clipboard,
             platform::desktop::desktop_open_url,
+            platform::desktop::desktop_pick_launcher,
+            platform::desktop::desktop_set_harness_override,
             platform::profile_get_preferences,
             platform::profile_set_selected,
             platform::profile_set_theme,

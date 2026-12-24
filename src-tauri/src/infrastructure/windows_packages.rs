@@ -8,7 +8,7 @@ use windows_sys::Win32::Storage::Packaging::Appx::{
 };
 
 /// Query packages registered for the current user, independently of the shell's PATH.
-pub(super) fn installed_codex() -> Option<PathBuf> {
+pub(crate) fn installed_codex() -> Option<PathBuf> {
     let family: Vec<u16> = "OpenAI.Codex_2p2nqsd0c76g0"
         .encode_utf16()
         .chain([0])
