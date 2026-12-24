@@ -181,10 +181,15 @@
     find("#terminal-stop").click();
     await waitFor(async () => (await invoke("terminal_list")).every((record) => !record.isRunning),
       "stopped restored session");
-    if (find("#terminal-program").value === "powershell.exe" || navigator.userAgent.includes("Windows")) {
+    if (navigator.userAgent.includes("Windows")) {
       const beta = records.find((record) => record.label === "Profile beta");
-      find(`.session-row[data-id="${beta.id}"]`).click();
-      await waitFor(() => find("#terminal-sessions").value === String(beta.id), "stale Codex session selection");
+      // The stop IPC can finish before the renderer completes its record refresh.
+      const row = await waitFor(() => {
+        const candidate = find(`.session-row[data-id="${beta.id}"]`);
+        return candidate && !candidate.disabled && !find("#terminal-restart").disabled && candidate;
+      }, "stopped session controls ready");
+      row.click();
+      await waitFor(() => find("#terminal-sessions").value === String(beta.id) && !find("#terminal-restart").disabled, "stale Codex session selection");
       find("#terminal-restart").click();
       await waitFor(async () => (await invoke("terminal_list")).some((record) => record.id === beta.id && record.isRunning), "stale Codex session restarted");
       await waitFor(() => screen().includes("CLI-HARNESS-READY-codex") && screen().includes("CLI-HARNESS-ARGS-"), "replacement Codex output");
