@@ -26,10 +26,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Download package from this run
         if: github.event_name != 'workflow_dispatch' || inputs.package_run_id == ''
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: agentic-command-${{ matrix.os }}-${{ matrix.format }}
           path: package
@@ -52,13 +52,13 @@ jobs:
           '
       - name: Download package from selected run
         if: github.event_name == 'workflow_dispatch' && inputs.package_run_id != ''
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: agentic-command-${{ matrix.os }}-${{ matrix.format }}
           path: package
           run-id: ${{ inputs.package_run_id }}
           github-token: ${{ github.token }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
@@ -77,7 +77,7 @@ jobs:
         run: |
           mkdir -p install-logs
           bash scripts/smoke-tauri-install.sh package 2>&1 | tee install-logs/lifecycle.log
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: tauri-install-logs-${{ matrix.os }}

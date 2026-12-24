@@ -15,9 +15,10 @@ jobs:
   validate:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Verify version and main ancestry
         shell: bash
         run: |
@@ -36,17 +37,146 @@ jobs:
       actions: read
     uses: ./.github/workflows/tauri-host.yml
 
-  publish:
+  sign-windows:
     needs: build-and-test
+    runs-on: windows-2025
+    timeout-minutes: 20
+    environment: windows-release-signing
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+      SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+      SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+      SIGNING_SUBJECT: ${{ vars.WINDOWS_SIGNER_SUBJECT }}
+    steps:
+      - name: Require signing configuration
+        shell: pwsh
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          foreach ($name in 'AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID', 'SIGNING_ENDPOINT', 'SIGNING_ACCOUNT', 'SIGNING_PROFILE', 'SIGNING_SUBJECT') {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
+              throw "Missing $name in the windows-release-signing environment."
+            }
+          }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: agentic-command-windows-latest-nsis
+          path: unsigned
+      - name: Extract the tested production executable
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $installer = @(Get-ChildItem -LiteralPath unsigned -Filter '*-setup.exe' -File)
+          if ($installer.Count -ne 1) { throw 'Expected one tested NSIS installer.' }
+          $unpacked = Join-Path $env:RUNNER_TEMP 'unsigned-nsis'
+          & "$env:ProgramFiles/7-Zip/7z.exe" x "-o$unpacked" $installer[0].FullName
+          $binary = @(Get-ChildItem -LiteralPath $unpacked -Recurse -Filter agentic-command.exe -File)
+          if ($binary.Count -ne 1) { throw 'Expected one packaged executable.' }
+          New-Item -ItemType Directory -Path src-tauri/target/release -Force | Out-Null
+          Copy-Item -LiteralPath $binary[0].FullName -Destination src-tauri/target/release/agentic-command.exe
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign application executable
+        uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2
+        with:
+          endpoint: ${{ env.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ env.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ env.SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\src-tauri\target\release\agentic-command.exe
+          file-digest: SHA256
+          timestamp-digest: SHA256
+      - name: Package without modifying the signed executable
+        id: package
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npx --no-install tauri bundle --ci --config src-tauri/tauri.release.conf.json --bundles nsis --no-sign --no-binary-patching
+          $installer = @(Get-ChildItem -LiteralPath src-tauri/target/release/bundle/nsis -Filter '*-setup.exe' -File)
+          if ($installer.Count -ne 1) { throw 'Expected one rebuilt NSIS installer.' }
+          "file=$($installer[0].FullName)" >> $env:GITHUB_OUTPUT
+      - name: Sign NSIS installer
+        uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2
+        with:
+          endpoint: ${{ env.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ env.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ env.SIGNING_PROFILE }}
+          files: ${{ steps.package.outputs.file }}
+          file-digest: SHA256
+          timestamp-digest: SHA256
+      - name: Verify installer and embedded executable signatures
+        shell: pwsh
+        env:
+          INSTALLER: ${{ steps.package.outputs.file }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $unpacked = Join-Path $env:RUNNER_TEMP 'signed-nsis'
+          & "$env:ProgramFiles/7-Zip/7z.exe" x "-o$unpacked" $env:INSTALLER
+          $binary = @(Get-ChildItem -LiteralPath $unpacked -Recurse -Filter agentic-command.exe -File)
+          if ($binary.Count -ne 1) { throw 'Expected one packaged executable.' }
+          foreach ($file in $env:INSTALLER, $binary[0].FullName) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $file
+            if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate -or
+                $signature.SignerCertificate.Subject -cne $env:SIGNING_SUBJECT) {
+              throw "Expected a valid timestamped signature from the configured publisher on $file."
+            }
+          }
+          $sourceHash = (Get-FileHash -LiteralPath src-tauri/target/release/agentic-command.exe).Hash
+          if ((Get-FileHash -LiteralPath $binary[0].FullName).Hash -ne $sourceHash) {
+            throw 'Packaged executable differs from the signed executable.'
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: agentic-command-windows-signed
+          path: ${{ steps.package.outputs.file }}
+          if-no-files-found: error
+
+  verify-signed-windows:
+    needs: sign-windows
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: agentic-command-windows-signed
+          path: package
+      - run: ./scripts/smoke-tauri-install.ps1 -PackageDirectory package
+        shell: pwsh
+
+  publish:
+    needs: [build-and-test, verify-signed-windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: agentic-command-windows-latest-nsis
+          name: agentic-command-windows-signed
           path: installers
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: agentic-command-ubuntu-24.04-deb
           path: installers
@@ -72,5 +202,5 @@ jobs:
           sha256sum "$windows_name" "$ubuntu_name" > SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --title "Agentic Command $GITHUB_REF_NAME" --generate-notes \
-            --notes 'Windows 11 x64 and Ubuntu 24.04 amd64 installers. The Windows installer is unsigned. Verify the downloads using SHA256SUMS.txt.' \
+            --notes 'Signed Windows 11 x64 installer and Ubuntu 24.04 amd64 package. Verify downloads using SHA256SUMS.txt.' \
             "$windows_name" "$ubuntu_name" SHA256SUMS.txt

@@ -14,8 +14,39 @@ for tested OS builds, installer hashes, results and remaining checks.
 - After updating the versions and merging to main, create and push a matching
   tag (for example, `git tag v0.1.0` followed by `git push origin v0.1.0`).
   The [release workflow](../.github/workflows/release.yml) checks the versions,
-  runs the native host and installed lifecycle matrix, and publishes installers
-  and SHA-256 checksums to GitHub Releases only after the checks pass.
+  runs the native host and installed lifecycle matrix, signs and retests the
+  Windows package, and publishes both installers and SHA-256 checksums after
+  all checks pass.
+
+## Windows release signing setup
+
+1. Create an Azure Artifact Signing account with a validated **Public Trust**
+   certificate profile. Give the release identity the **Artifact Signing
+   Certificate Profile Signer** role scoped to that profile. See the
+   [Azure setup guide](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart).
+2. Create the `windows-release-signing` GitHub environment and allow deployments
+   from release tags matching `v*` only. Restrict creation and movement of
+   release tags to maintainers. Configure Azure workload identity federation
+   for that environment with the repository's GitHub OIDC subject and audience
+   `api://AzureADTokenExchange`. See the
+   [GitHub OIDC guide](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-azure).
+3. Set these environment variables in GitHub Actions. Azure OIDC supplies the
+   job's short-lived credentials.
+
+   | Variable | Value |
+   | --- | --- |
+   | `AZURE_CLIENT_ID` | Federated identity's application ID |
+   | `AZURE_TENANT_ID` | Azure tenant ID |
+   | `AZURE_SUBSCRIPTION_ID` | Subscription containing the signing profile |
+   | `AZURE_SIGNING_ENDPOINT` | Artifact Signing endpoint for the account's region |
+   | `AZURE_SIGNING_ACCOUNT` | Artifact Signing account name |
+   | `AZURE_SIGNING_PROFILE` | Public Trust certificate profile name |
+   | `WINDOWS_SIGNER_SUBJECT` | Full Windows-formatted subject distinguished name for the publisher |
+
+The release job signs the executable from the tested NSIS artifact, rebundles
+it byte-for-byte, and signs the installer. Publishing requires valid timestamped
+Authenticode signatures from the configured publisher on both files and a
+successful install, relaunch, and uninstall of the signed installer.
 
 ## Automated gates
 
