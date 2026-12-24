@@ -1,7 +1,7 @@
 import { chromium } from "@playwright/test";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { arch, cpus, platform, release, tmpdir, version } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -13,11 +13,12 @@ const windows = process.platform === "win32";
 const arguments_ = process.argv.slice(2);
 const modes = arguments_.filter((argument) => argument.startsWith("--"));
 const [binaryArg, trialsArg = "3", extra] = arguments_.filter((argument) => !argument.startsWith("--"));
-const validMode = modes.length === 0 || (modes.length === 1 && modes[0] === "--tauri-only");
+const workloads = modes.includes("--workloads");
+const validMode = modes.length === 0 || (modes.length === 1 && ["--tauri-only", "--workloads"].includes(modes[0]));
 const trials = Number(trialsArg);
 if (!binaryArg || extra || !validMode || !Number.isInteger(trials) || trials < 1 || trials > 20 ||
     !["win32", "linux"].includes(process.platform)) {
-  throw new Error("Usage: node scripts/benchmark-desktop-terminal.mjs <tauri-binary> [1-20 trials] [--tauri-only]");
+  throw new Error("Usage: node scripts/benchmark-desktop-terminal.mjs <tauri-binary> [1-20 trials] [--workloads]");
 }
 const binary = resolve(binaryArg);
 const root = process.cwd();
@@ -206,19 +207,20 @@ async function memory(pid) {
   return [app, ...descendants(table, pid)].reduce((total, entry) => total + entry.kib, 0) / 1024;
 }
 
-async function startTerminal(view) {
+async function startTerminal(view, directory = root, label = "Benchmark") {
   await poll("Tauri start control", () => view.evaluate(
     () => document.readyState === "complete" && document.querySelector("#terminal-start")?.disabled === false,
   ));
-  await view.evaluate(({ executable, root, fixture }) => {
-    const values = { "#terminal-program": executable, "#terminal-args": JSON.stringify([fixture]), "#terminal-directory": root };
+  await view.evaluate(({ executable, directory, label, fixture }) => {
+    if (document.querySelector("#terminal-launch").hidden) document.querySelector("#terminal-launcher").click();
+    const values = { "#terminal-program": executable, "#terminal-args": JSON.stringify([fixture]), "#terminal-directory": directory, "#terminal-label": label };
     for (const [selector, value] of Object.entries(values)) {
       const field = document.querySelector(selector);
       field.value = value;
       field.dispatchEvent(new Event("input", { bubbles: true }));
     }
     document.querySelector("#terminal-start").click();
-  }, { executable: process.execPath, root, fixture });
+  }, { executable: process.execPath, directory, label, fixture: resolve(root, fixture) });
 }
 
 function screenHas(view, text) {
@@ -238,12 +240,117 @@ async function reportFailure(engine, view, profile) {
   if (diagnostics) console.error(diagnostics.trimEnd().split("\n").slice(-12).join("\n"));
 }
 
-async function measure(engine) {
+const sessionCount = 4;
+const trackedFiles = 10_000;
+const changedFiles = 1_000;
+const untrackedFiles = 1_000;
+const editorFile = "benchmark.txt";
+const editorMarker = "BENCH-EDITOR-READY";
+
+async function makeRepository(directory) {
+  await mkdir(directory);
+  const git = (...args) => run("git", ["-C", directory, ...args], { timeout: 60_000, windowsHide: true });
+  await git("init", "--quiet");
+  await git("config", "core.autocrlf", "false");
+  await writeFile(join(directory, editorFile), `${editorMarker}\n${"benchmark line\n".repeat(1000)}`);
+  const file = (group, index) => join(directory, group, `${index}.txt`);
+  for (let group = 0; group < 100; group++) {
+    const name = `tracked-${group}`;
+    await mkdir(join(directory, name));
+    await Promise.all(Array.from({ length: trackedFiles / 100 }, (_, index) => writeFile(file(name, index), "tracked fixture\n")));
+  }
+  await git("add", ".");
+  await git("-c", "user.name=Benchmark", "-c", "user.email=benchmark@example.invalid",
+    "-c", "core.hooksPath=.git/no-hooks", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Benchmark fixture");
+  await mkdir(join(directory, "untracked"));
+  for (let index = 0; index < changedFiles; index += 100) {
+    await Promise.all(Array.from({ length: 100 }, (_, offset) => writeFile(file(`tracked-${index / 100}`, offset), "modified fixture\n")));
+  }
+  for (let index = 0; index < untrackedFiles; index += 100) {
+    await Promise.all(Array.from({ length: 100 }, (_, offset) => writeFile(file("untracked", index + offset), "untracked fixture\n")));
+  }
+}
+
+async function measureWorkloads(view, directory) {
+  const start = performance.now();
+  for (let index = 1; index <= sessionCount; index++) {
+    await startTerminal(view, directory, `Benchmark ${index}`);
+    await poll(`session ${index} prompt`, () => view.evaluate(({ label, count }) => {
+      const rows = document.querySelectorAll(".session-row");
+      return rows.length === count && [...rows].some((row) => row.title === label) &&
+        document.querySelector("#terminal .xterm-rows")?.textContent.includes("BENCH-PROMPT>");
+    }, { label: `Benchmark ${index}`, count: index }));
+  }
+  const concurrentReadyMs = performance.now() - start;
+  const idleMiB = await memory(view.pid);
+  await view.evaluate(async (count) => {
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    const running = (await invoke("terminal_list")).filter(({ isRunning }) => isRunning);
+    if (running.length !== count) throw new Error(`Expected ${count} running sessions`);
+    await Promise.all(running.map(({ processId }) => invoke("terminal_input", { sessionId: processId, input: "burst\r" })));
+  }, sessionCount);
+  await poll("foreground burst", () => screenHas(view, "BENCH-BURST>"));
+  await view.type("probe");
+  const sent = performance.now();
+  await view.enter();
+  await poll("foreground echo during concurrent bursts", async () => {
+    if (await screenHas(view, "BENCH-ECHO-IDLE>")) throw new Error("Foreground burst ended before the probe");
+    return screenHas(view, "BENCH-ECHO-LOADED>");
+  });
+  const concurrentEchoMs = performance.now() - sent;
+  const sustainedMiB = await memory(view.pid);
+  await poll("foreground burst complete", () => screenHas(view, "BENCH-DONE>"));
+
+  const expected = changedFiles + untrackedFiles;
+  await view.evaluate(() => document.querySelector("#files-tab").click());
+  await poll("initial Git results and editor fixture", () => view.evaluate(({ expected, editorFile }) =>
+    document.querySelectorAll("#modified-files-list .modified-file").length === expected &&
+    [...document.querySelectorAll(".tree-file")].some((element) => element.title === editorFile), { expected, editorFile }));
+  // Measure inside the WebView so driver polling cadence does not affect these timings.
+  await view.evaluate(({ editorFile, marker }) => {
+    const started = performance.now();
+    const host = document.querySelector("#workspace-editor");
+    const observer = new MutationObserver(() => {
+      if (!host.querySelector(".view-lines")?.textContent.includes(marker)) return;
+      observer.disconnect();
+      window.benchmarkEditorMs = performance.now() - started;
+    });
+    observer.observe(host, { childList: true, subtree: true, characterData: true });
+    [...document.querySelectorAll(".tree-file")].find((element) => element.title === editorFile).click();
+  }, { editorFile, marker: editorMarker });
+  const firstEditorMs = await poll("first editor text", () => view.evaluate(() => window.benchmarkEditorMs ?? null));
+  await view.evaluate(() => {
+    const list = document.querySelector("#modified-files-list");
+    window.benchmarkStarted = performance.now();
+    window.benchmarkPaintMs = undefined;
+    const observer = new MutationObserver(() => {
+      if (!list.childElementCount) return;
+      observer.disconnect();
+      window.benchmarkPaintMs = performance.now() - window.benchmarkStarted;
+    });
+    observer.observe(list, { childList: true });
+    document.querySelector("#workspace-refresh").click();
+  });
+  const gitScanMs = await poll("Git scan and changed rows", () => view.evaluate((expected) => {
+    if (document.querySelectorAll("#modified-files-list .modified-file").length !== expected) return null;
+    return window.benchmarkPaintMs;
+  }, expected));
+  await view.evaluate(async () => {
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    const sessions = await invoke("terminal_list");
+    await Promise.all(sessions.filter(({ isRunning }) => isRunning)
+      .map(({ processId }) => invoke("terminal_stop", { sessionId: processId })));
+  });
+  return { concurrentReadyMs, idleMiB, sustainedMiB, concurrentEchoMs, firstEditorMs, gitScanMs };
+}
+
+async function measure(engine, directory) {
   const profile = await mkdtemp(join(tmpdir(), "agentic benchmark "));
   let view;
   try {
     const started = performance.now();
     view = await (windows ? openWebView2 : openWebKit)(profile);
+    if (workloads) return await measureWorkloads(view, directory);
     await startTerminal(view);
     await poll("terminal prompt", () => screenHas(view, "BENCH-PROMPT>"));
     const coldPromptMs = performance.now() - started;
@@ -279,20 +386,29 @@ async function measure(engine) {
 }
 
 const results = { Tauri: [] };
-for (let trial = 0; trial < trials; trial++) {
-  let sample;
-  try {
-    sample = await measure("Tauri");
-  } catch (error) {
-    if (error instanceof DebuggerUnavailable && process.env.GITHUB_ACTIONS === "true") {
-      console.error(error.message);
-      process.exit(77);
+const repository = workloads ? await mkdtemp(join(tmpdir(), "agentic benchmark repo ")) : undefined;
+const directory = repository && join(repository, "workspace");
+try {
+  if (directory) await makeRepository(directory);
+  for (let trial = 0; trial < trials; trial++) {
+    let sample;
+    try {
+      sample = await measure("Tauri", directory);
+    } catch (error) {
+      if (error instanceof DebuggerUnavailable && process.env.GITHUB_ACTIONS === "true") {
+        console.error(error.message);
+        process.exitCode = 77;
+        break;
+      }
+      throw error;
     }
-    throw error;
+    results.Tauri.push(sample);
+    console.error(`Tauri trial ${trial + 1}: ${JSON.stringify(sample)}`);
   }
-  results.Tauri.push(sample);
-  console.error(`Tauri trial ${trial + 1}: ${JSON.stringify(sample)}`);
+} finally {
+  if (repository) await rm(repository, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }
+if (process.exitCode === 77) process.exit(77);
 function median(values) {
   const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
@@ -308,6 +424,7 @@ const report = JSON.stringify({
   host: { os: platform(), version: version(), kernel: release(), arch: arch(), cpu: cpus()[0]?.model },
   node: process.version,
   appBuild: { Tauri: basename(binary) },
+  ...(workloads ? { workload: { sessions: sessionCount, tracked: trackedFiles + 1, modified: changedFiles, untracked: untrackedFiles } } : {}),
   trials, medians, results,
 }, null, 2);
 if (process.env.AGENTIC_BENCHMARK_OUTPUT) {

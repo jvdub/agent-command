@@ -25,6 +25,27 @@ dbus-run-session -- xvfb-run --auto-servernum node scripts/benchmark-desktop-ter
 
 The optional final argument sets the number of trials. The default is three. Raw samples and medians are written as JSON to standard output. The [native benchmark workflow](../../.github/workflows/tauri-terminal-benchmark.yml) uploads one result per platform.
 
+## Concurrent sessions, first editor open, and large Git scan
+
+Append `3 --workloads` to the platform command above. Each trial uses a fresh app
+profile and a synthetic Git workspace with 10,001 tracked files, 1,000 modified
+files, and 1,000 untracked files. Fixture setup is outside the measurements.
+
+| Median of three trials, Agentic Command v0.1.1 | Windows 11, installed | Ubuntu package, WSL2/Xvfb |
+| --- | ---: | ---: |
+| Open four sessions through the final prompt | 813 ms | 1,962 ms |
+| Foreground input acknowledgement during four output bursts | 51 ms | 54 ms |
+| Four sessions idle → streaming, summed process memory | 638 → 653 MiB | 822 → 830 MiB |
+| First text-file click to rendered Monaco text | 330 ms | 532 ms |
+| Git refresh to 2,000 changed rows in the DOM | 135 ms | 86 ms |
+
+Both runs used the same Core i9-11950H machine. The Ubuntu figures describe its
+headless WSL2 environment. Session launch timing starts after the automation driver
+has attached, and the four approximately 80-line-per-second PTYs are started in
+sequence. Editor timing includes lazy loading Monaco and reading the fixture file.
+Git timing is a repeat scan after the workspace's automatic scan, so the index and
+filesystem caches can be warm. Memory includes the WebView and fixture processes.
+
 ## Measurements
 
 | Field | Definition |
