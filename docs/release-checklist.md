@@ -43,7 +43,11 @@ for tested OS builds, installer hashes, results and remaining checks.
    | `AZURE_SIGNING_PROFILE` | Public Trust certificate profile name |
    | `WINDOWS_SIGNER_SUBJECT` | Full Windows-formatted subject distinguished name for the publisher |
 
-The release job signs the executable from the tested NSIS artifact, rebundles
+The v0.1.2 tag has an explicit unsigned Windows exception. It publishes the
+NSIS artifact from the same successful native host and installer lifecycle run,
+and labels it unsigned in the release notes and download list.
+
+For other tags, the release job signs the executable from the tested NSIS artifact, rebundles
 it byte-for-byte, and signs the installer. Publishing requires valid timestamped
 Authenticode signatures from the configured publisher on both files and a
 successful install, relaunch, and uninstall of the signed installer.

@@ -22,7 +22,7 @@ With a `native-smoke` build, run `node scripts/smoke-tauri-profile.mjs <binary>`
 
 ## Platform support
 
-Download the Windows installer or Ubuntu Debian package from [GitHub Releases](https://github.com/jvdub/agent-command/releases). Each release includes SHA-256 checksums. The v0.1.1 Windows installer is unsigned. The release workflow requires a trusted Windows signature for future releases.
+Download the Windows installer or Ubuntu Debian package from [GitHub Releases](https://github.com/jvdub/agent-command/releases). Each release includes SHA-256 checksums. Windows installers through v0.1.2 are unsigned. The release workflow requires a trusted Windows signature for subsequent releases.
 
 The Tauri package targets are native Windows 11 x64 (per-user NSIS installer, Microsoft Edge WebView2 Runtime) and Ubuntu 24.04 LTS amd64 (Debian package, WebKitGTK 4.1 and GTK 3). Git is required for repository features. macOS, WSL/WSLg and other Linux distributions are outside the verified release targets.
 

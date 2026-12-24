@@ -38,6 +38,8 @@ jobs:
     uses: ./.github/workflows/tauri-host.yml
 
   sign-windows:
+    # The v0.1.2 release uses the tested unsigned installer by explicit approval.
+    if: github.ref_name != 'v0.1.2'
     needs: build-and-test
     runs-on: windows-2025
     timeout-minutes: 20
@@ -168,13 +170,16 @@ jobs:
 
   publish:
     needs: [build-and-test, verify-signed-windows]
+    if: >-
+      !cancelled() && needs.build-and-test.result == 'success' &&
+      (github.ref_name == 'v0.1.2' || needs.verify-signed-windows.result == 'success')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: agentic-command-windows-signed
+          name: ${{ github.ref_name == 'v0.1.2' && 'agentic-command-windows-latest-nsis' || 'agentic-command-windows-signed' }}
           path: installers
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -200,7 +205,11 @@ jobs:
             mv -- "${ubuntu[0]}" "$ubuntu_name"
           fi
           sha256sum "$windows_name" "$ubuntu_name" > SHA256SUMS.txt
+          windows_label='Windows 11 x64 installer (signed)'
+          if [[ "$GITHUB_REF_NAME" == 'v0.1.2' ]]; then
+            windows_label='Windows 11 x64 installer (unsigned)'
+          fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --title "Agentic Command $GITHUB_REF_NAME" --generate-notes \
-            --notes 'Signed Windows 11 x64 installer and Ubuntu 24.04 amd64 package. Verify downloads using SHA256SUMS.txt.' \
-            "$windows_name" "$ubuntu_name" SHA256SUMS.txt
+            --notes "$windows_label and Ubuntu 24.04 amd64 package. Verify downloads using SHA256SUMS.txt." \
+            "$windows_name#$windows_label" "$ubuntu_name#Ubuntu 24.04 amd64 package" SHA256SUMS.txt
