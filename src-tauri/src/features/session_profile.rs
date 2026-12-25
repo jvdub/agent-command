@@ -260,6 +260,8 @@ mod tests {
                     key: Some([7; 16]),
                     label: "Project shell".into(),
                     launch: LaunchRequest {
+                        model: None,
+                        gateway: None,
                         harness: None,
                         agent: true,
                         program: "shell".into(),
@@ -458,6 +460,8 @@ mod tests {
         };
         let id = session
             .start(LaunchRequest {
+                model: None,
+                gateway: None,
                 harness: None,
                 agent: false,
                 program: program.into(),

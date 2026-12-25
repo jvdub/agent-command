@@ -20,6 +20,13 @@ local metadata. Diagnostic logs record timestamps, event names, session IDs,
 exit codes and error categories. The app retains up to two diagnostic logs
 of 1 MiB each.
 
+If you save a LiteLLM connection, Windows Credential Manager or the Linux
+Secret Service stores its endpoint and key under your OS user account. Saved
+sessions may include the gateway URL and selected model. The app fetches the
+model list from the configured endpoint and passes the key into the connected
+Codex process environment. Programs that Codex launches may inherit it. Use
+**File → Settings → Remove key** to clear the credential from the OS store.
+
 Terminal history uses Windows DPAPI or an unlocked Linux
 Secret Service collection. When protection is unavailable, newly captured
 terminal output is omitted from disk and existing encrypted history can be

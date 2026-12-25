@@ -21,6 +21,11 @@ export const commands = {
 	desktopOpenUrl: (url: string, options?: InvokeOptions) => typedError<null, TerminalError>(__TAURI_INVOKE("desktop_open_url", { url }, options)),
 	desktopPickLauncher: (options?: InvokeOptions) => typedError<string | null, TerminalError>(__TAURI_INVOKE("desktop_pick_launcher", undefined, options)),
 	desktopSetHarnessOverride: (harness: HarnessId, path: string | null, options?: InvokeOptions) => typedError<null, TerminalError>(__TAURI_INVOKE("desktop_set_harness_override", { harness, path }, options)),
+	gatewayStatus: (options?: InvokeOptions) => typedError<string | null, TerminalError>(__TAURI_INVOKE("gateway_status", undefined, options)),
+	gatewaySave: (endpoint: string, key: string, options?: InvokeOptions) => typedError<string, TerminalError>(__TAURI_INVOKE("gateway_save", { endpoint, key }, options)),
+	gatewayRemove: (options?: InvokeOptions) => typedError<null, TerminalError>(__TAURI_INVOKE("gateway_remove", undefined, options)),
+	gatewayModels: (endpoint: string, options?: InvokeOptions) => typedError<string[], TerminalError>(__TAURI_INVOKE("gateway_models", { endpoint }, options)),
+	codexModels: (directory: string, options?: InvokeOptions) => typedError<string[], TerminalError>(__TAURI_INVOKE("codex_models", { directory }, options)),
 	profileGetPreferences: (options?: InvokeOptions) => typedError<ProfilePreferences_Serialize, TerminalError>(__TAURI_INVOKE("profile_get_preferences", undefined, options)),
 	profileSetSelected: (sessionId: number | null, options?: InvokeOptions) => typedError<null, TerminalError>(__TAURI_INVOKE("profile_set_selected", { sessionId }, options)),
 	profileSetTheme: (theme: ProfileTheme, options?: InvokeOptions) => typedError<null, TerminalError>(__TAURI_INVOKE("profile_set_theme", { theme }, options)),
@@ -111,6 +116,8 @@ export type Health = {
 export type LaunchRequest = LaunchRequest_Serialize | LaunchRequest_Deserialize;
 
 export type LaunchRequest_Deserialize = {
+	model?: string | null,
+	gateway?: string | null,
 	harness?: HarnessId | null,
 	agent?: boolean,
 	program: string,
@@ -121,6 +128,8 @@ export type LaunchRequest_Deserialize = {
 };
 
 export type LaunchRequest_Serialize = {
+	model?: string,
+	gateway?: string,
 	harness?: HarnessId,
 	agent: boolean,
 	program: string,

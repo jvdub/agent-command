@@ -6,6 +6,7 @@ import "./terminal.css";
 import { TERMINAL_OPTIONS } from "../renderer/constants.js";
 import { createDesktopControls } from "./desktopControls";
 import { bindAppSettings, harnessNames } from "./appSettings";
+import { bindModelConnection } from "./modelConnection";
 import { createWorkspaceBrowser } from "./workspaceBrowser";
 import { editorLinks } from "./editorLink";
 import { parseLaunchArguments } from "./launchArguments";
@@ -376,6 +377,7 @@ new ResizeObserver(() => fit.fit()).observe(mount);
 picker.addEventListener("change", () => void chooseRecord(Number(picker.value)));
 
 function syncHarness() {
+  models.selectHarness(harness!.value);
   for (const card of harnessCards.querySelectorAll<HTMLButtonElement>("button")) {
     card.setAttribute("aria-pressed", String(!card.disabled && card.dataset.harness === harness!.value));
   }
@@ -439,6 +441,7 @@ function renderHarnesses(harnesses: CliHarness[], initial = false) {
   }
 }
 
+const models = bindModelConnection();
 void bindAppSettings(renderHarnesses).catch(showError);
 
 browse.addEventListener("click", async () => {
@@ -472,7 +475,9 @@ form.addEventListener("submit", (event) => {
   void changeRecords(async () => {
     fit.fit();
     const managed = harness.value && program.value === harness.selectedOptions[0]?.dataset.program;
+    const selection = managed ? models.selection() : { gateway: null, model: null };
     const created = await nativeTerminal.start({
+      ...selection,
       agent: agent.checked,
       harness: managed ? harness.value as HarnessId : null,
       program: managed ? "" : program.value,

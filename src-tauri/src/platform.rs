@@ -10,6 +10,7 @@ use tauri::{Manager, WebviewWindowBuilder};
 
 pub mod desktop;
 mod desktop_links;
+pub mod gateway;
 pub mod workspace;
 
 pub struct Profile {
@@ -328,6 +329,8 @@ pub async fn terminal_open_manual(
     rows: u16,
 ) -> Result<SessionSummary, TerminalError> {
     let request = LaunchRequest {
+        model: None,
+        gateway: None,
         harness: None,
         agent: false,
         program: default_shell(),

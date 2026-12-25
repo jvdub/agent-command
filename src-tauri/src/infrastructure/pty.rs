@@ -27,10 +27,15 @@ impl Pty {
         args: &[String],
         directory: &Path,
         size: PtySize,
+        gateway_key: Option<&str>,
     ) -> Result<(Self, Output), Box<dyn std::error::Error + Send + Sync>> {
         let mut command = command_builder(program, args)?;
         command.env("TERM", "xterm-256color");
         command.env("COLORTERM", "truecolor");
+        command.env_remove(crate::features::gateway::KEY_ENV);
+        if let Some(key) = gateway_key {
+            command.env(crate::features::gateway::KEY_ENV, key);
+        }
         command.cwd(directory);
         #[cfg(windows)]
         let (master, child, input, output, scope) = {

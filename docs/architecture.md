@@ -46,4 +46,12 @@ uses the typed IPC adapter for launcher selection and updates. The existing
 profile stores appearance and launcher overrides. File Close uses the native
 window-close request so the editor's unsaved-change guard runs before shutdown.
 
+`features/gateway.rs` owns LiteLLM connection validation and model discovery.
+The credential adapter stores the endpoint and key together in the OS credential
+store under a profile-specific entry. IPC returns the endpoint and model IDs.
+Saved sessions contain the selected model and endpoint, and a changed endpoint
+invalidates the saved connection for restart. The host passes the credential
+in the environment of the selected Codex process at launch. `codex_catalog.rs`
+uses the local Codex app-server protocol for personal model discovery.
+
 Native smoke test hooks require the `native-smoke` feature and an isolated smoke profile. Release packages omit that feature. See the [implementation plan](specs/tauri-implementation-plan.md) and [release checklist](release-checklist.md) for acceptance gates and test procedures.

@@ -44,6 +44,11 @@
 .app-dialog h2, .app-dialog h3 { margin: 0 0 8px; }
 .app-dialog h3 { margin-top: 14px; }
 .app-dialog form { margin: 0; }
+#app-settings { max-height: calc(100vh - 32px); overflow: auto; }
+#gateway-settings, #launch-model-settings:not([hidden]) { display: grid; gap: 8px; }
+#gateway-settings label { display: grid; gap: 4px; }
+#launch-model-settings [hidden] { display: none; }
+#launch-model-status:empty, #gateway-status:empty { display: none; }
 .app-dialog select { margin-inline-start: 8px; }
 .harness-setting {
   display: grid;

@@ -8,6 +8,8 @@ The native app keeps two local diagnostic logs of up to 1 MiB each in the applic
 
 Install Node.js 22, stable Rust, and the [Tauri 2 system prerequisites](https://v2.tauri.app/start/prerequisites/) for native Windows or Linux. Install the dependencies with `npm ci` and run `npm start` (or `npm run dev`). Create and switch between named shells, each with its own working directory. Enter launch arguments as a JSON array of strings. A manual terminal uses its owning session's working directory and closes when the owner stops, restarts, closes, or exits. On Linux, process cleanup requires a kernel with pidfd support and covers processes in the terminal's OS session. On Windows, each shell starts inside a Job Object that also owns its descendants.
 
+Ubuntu development builds require `libssl-dev` alongside the Tauri system dependencies.
+
 Run `npm run tauri:build` for a standalone binary under `src-tauri/target/release`. On Windows, use `pwsh -File scripts/smoke-tauri-host.ps1 -Binary <path>` for the standalone smoke test and `pwsh -File scripts/smoke-tauri-host.ps1 -Dev` for development mode. On Linux, use `bash scripts/smoke-tauri-host.sh --binary <path>` and `bash scripts/smoke-tauri-host.sh --dev`. The Linux harness starts its own D-Bus session and Xvfb display. Both harnesses use a unique temporary application profile.
 
 Run the native PTY tests with `cargo test --release --locked --manifest-path src-tauri/Cargo.toml --lib`. For a packaged app window-close check, build with `npm run tauri:build -- --features native-smoke` and pass the binary to `pwsh -File scripts/smoke-tauri-terminal-exit.ps1 -Binary <path>`. On headless Linux, run that script under Xvfb as well.

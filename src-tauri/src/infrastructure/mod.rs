@@ -1,3 +1,4 @@
+pub(crate) mod credentials;
 pub mod diagnostics;
 pub mod history_protection;
 mod process_scope;

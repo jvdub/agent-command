@@ -45,6 +45,14 @@ export const nativeDesktop = {
   openUrl: (url: string) => unwrap(commands.desktopOpenUrl(url)),
 };
 
+export const nativeGateway = {
+  status: () => unwrap(commands.gatewayStatus()),
+  save: (endpoint: string, key: string) => unwrap(commands.gatewaySave(endpoint, key)),
+  remove: () => unwrap(commands.gatewayRemove()),
+  models: (endpoint: string) => unwrap(commands.gatewayModels(endpoint)),
+  codexModels: (directory: string) => unwrap(commands.codexModels(directory)),
+};
+
 export const nativeTerminal = {
   defaults: () => unwrap(commands.terminalDefaults()),
   pickDirectory: () => unwrap(commands.terminalPickDirectory()),

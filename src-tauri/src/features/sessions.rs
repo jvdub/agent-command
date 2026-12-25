@@ -1,3 +1,4 @@
+use crate::features::gateway::{self, Gateway};
 use crate::features::harnesses::{validate_override, HarnessId};
 use crate::infrastructure::diagnostics::{
     Diagnostics, Event, EventSink, FailureKind, LogWorker, Operation,
@@ -27,6 +28,7 @@ pub struct Session(Arc<State>);
 
 #[derive(Default)]
 struct State {
+    gateway: OnceLock<Gateway>,
     records: Mutex<BTreeMap<u32, Record>>,
     shutting_down: AtomicBool,
     next_id: AtomicU32,
@@ -237,6 +239,10 @@ struct OutputBuffer {
 #[serde(rename_all = "camelCase")]
 pub struct LaunchRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) gateway: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) harness: Option<HarnessId>,
     #[serde(default)]
     pub(crate) agent: bool,
@@ -367,6 +373,7 @@ impl Session {
         protection_enabled: bool,
     ) -> std::io::Result<()> {
         let mut store = Store::open(directory.clone(), protection_enabled)?;
+        let credential_scope = directory.canonicalize()?;
         let snapshot = store.load()?;
         let mut restored = BTreeMap::new();
         let mut keys = HashSet::new();
@@ -421,6 +428,10 @@ impl Session {
             }
         }
         self.0
+            .gateway
+            .set(Gateway::new(&credential_scope))
+            .map_err(|_| std::io::Error::other("Profile already opened"))?;
+        self.0
             .profile
             .set(Mutex::new(store))
             .map_err(|_| std::io::Error::other("Profile already opened"))
@@ -432,6 +443,13 @@ impl Session {
             .lock()
             .map(|preferences| preferences.clone())
             .map_err(|e| error("profileLock", e))
+    }
+
+    pub fn gateway(&self) -> Result<&Gateway, TerminalError> {
+        self.0
+            .gateway
+            .get()
+            .ok_or_else(|| error("profileUnavailable", "Profile unavailable"))
     }
 
     pub fn set_theme(&self, theme: ProfileTheme) -> Result<(), TerminalError> {
@@ -670,16 +688,48 @@ impl Session {
             ));
         }
         let program = self.launch_program(request)?;
-        let (pty, mut reader) =
-            Pty::start(&program, &request.args, directory, size).map_err(|e| {
-                let reason = match e.downcast_ref::<std::io::Error>().map(std::io::Error::kind) {
-                    Some(std::io::ErrorKind::NotFound) => FailureKind::NotFound,
-                    Some(std::io::ErrorKind::PermissionDenied) => FailureKind::PermissionDenied,
-                    _ => FailureKind::Unavailable,
-                };
-                diagnostics.emit(Event::SessionLaunchFailed { reason });
-                error("launchFailed", e)
-            })?;
+        let mut args = request.args.clone();
+        let mut key = None;
+        if let Some(endpoint) = &request.gateway {
+            if request.harness != Some(HarnessId::Codex) || !args.is_empty() {
+                return Err(error("launchFailed", "LiteLLM currently supports Codex sessions without additional launch arguments."));
+            }
+            let model = request
+                .model
+                .as_deref()
+                .filter(|model| gateway::model_id(model))
+                .ok_or_else(|| error("launchFailed", "Choose a LiteLLM model before starting."))?;
+            key = Some(
+                self.gateway()?
+                    .key_for(endpoint)
+                    .map_err(|e| error("invalidGateway", e))?,
+            );
+            args = gateway::codex_args(endpoint, model);
+        } else if let Some(model) = &request.model {
+            if request.harness.is_none() || !gateway::model_id(model) {
+                return Err(error(
+                    "launchFailed",
+                    "Choose a valid model for a named harness.",
+                ));
+            }
+            args.splice(..0, ["--model".into(), model.clone()]);
+        }
+        let (pty, mut reader) = Pty::start(
+            &program,
+            &args,
+            directory,
+            size,
+            key.as_deref().map(String::as_str),
+        )
+        .map_err(|e| {
+            let reason = match e.downcast_ref::<std::io::Error>().map(std::io::Error::kind) {
+                Some(std::io::ErrorKind::NotFound) => FailureKind::NotFound,
+                Some(std::io::ErrorKind::PermissionDenied) => FailureKind::PermissionDenied,
+                _ => FailureKind::Unavailable,
+            };
+            diagnostics.emit(Event::SessionLaunchFailed { reason });
+            error("launchFailed", e)
+        })?;
         let output = Arc::new(BufferedOutput::default());
         let worker_output = output.clone();
         let state = Arc::downgrade(&self.0);
@@ -1057,6 +1107,8 @@ mod tests {
 
     fn request(program: &str, args: &[&str], directory: &Path) -> LaunchRequest {
         LaunchRequest {
+            model: None,
+            gateway: None,
             harness: None,
             agent: false,
             program: program.into(),
@@ -1065,6 +1117,71 @@ mod tests {
             cols: 80,
             rows: 24,
         }
+    }
+
+    #[test]
+    #[cfg_attr(
+        target_os = "linux",
+        ignore = "requires an unlocked Secret Service keyring"
+    )]
+    fn gateway_session_passes_model_and_scoped_child_credential() {
+        let folder = tempfile::tempdir().unwrap();
+        let launcher = folder
+            .path()
+            .join(if cfg!(windows) { "codex.cmd" } else { "codex" });
+        let source = if cfg!(windows) {
+            "@if defined AGENTIC_COMMAND_LITELLM_KEY echo credential-present\r\n@echo %*\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\n[ -z \"$AGENTIC_COMMAND_LITELLM_KEY\" ] || printf 'credential-present\\n'\nprintf '%s\\n' \"$@\"\n"
+        };
+        std::fs::write(&launcher, source).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let sessions = Session::default();
+        sessions.open_profile(folder.path().into(), false).unwrap();
+        sessions
+            .set_harness_override(HarnessId::Codex, Some(launcher))
+            .unwrap();
+        let gateway = sessions.gateway().unwrap();
+        let endpoint = gateway
+            .save("https://example.test", "fixture-launch-secret")
+            .unwrap();
+        let managed = LaunchRequest {
+            harness: Some(HarnessId::Codex),
+            model: Some("coding-default".into()),
+            gateway: Some(endpoint),
+            ..request("", &[], folder.path())
+        };
+        let launched = sessions.create(managed, None, None);
+        gateway.remove().unwrap();
+        launched.unwrap();
+        let (output, exit) = poll_until_exit(&sessions);
+        assert_eq!(exit, 0);
+        assert!(output.contains("credential-present"));
+        assert!(output.contains("coding-default"));
+        assert!(output.contains("https://example.test/v1"));
+        assert!(!output.contains("fixture-launch-secret"));
+        sessions.persist_profile().unwrap();
+        let profile = std::fs::read_to_string(folder.path().join("sessions.json")).unwrap();
+        assert!(profile.contains("coding-default"));
+        assert!(!profile.contains("fixture-launch-secret"));
+    }
+
+    #[test]
+    fn saved_model_and_gateway_round_trip_without_credentials() {
+        let raw = serde_json::json!({
+            "program": "", "harness": "codex", "args": [], "directory": "/workspace",
+            "cols": 80, "rows": 24, "model": "coding-default",
+            "gateway": "https://gateway.example/v1", "credential": "never-persist-this"
+        });
+        let request: LaunchRequest = serde_json::from_value(raw).unwrap();
+        let stored = serde_json::to_value(request).unwrap();
+        assert_eq!(stored["gateway"], "https://gateway.example/v1");
+        assert_eq!(stored["model"], "coding-default");
+        assert!(!stored.to_string().contains("never-persist-this"));
     }
 
     #[test]

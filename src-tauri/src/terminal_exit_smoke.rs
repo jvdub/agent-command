@@ -51,6 +51,8 @@ fn exercise(app: &AppHandle, directory: PathBuf) -> Result<(), String> {
     let session = app.state::<Session>();
     session
         .start(LaunchRequest {
+            model: None,
+            gateway: None,
             harness: None,
             agent: false,
             program: program.into(),
